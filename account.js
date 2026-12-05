@@ -1053,7 +1053,10 @@ VIEWS.fantasy = async () => {
     return `<div class="fxb-bar"><button type="button" class="fxb-back" data-act="fxlist">← All upcoming matches</button><span>${tBadge(m.team_a)} ${esc(tcode(m.team_a))} v ${esc(tcode(m.team_b))} ${tBadge(m.team_b)}</span></div>` + fxh + `<div id="fxm"></div>`; }
   const nx = open[0], savedN = open.filter(m => G.FM[m.match_id]).length;
   const fxhL = fxh.replace(/<div><small>Captain<\/small>[\s\S]*<\/div><\/div><\/section>$/, `<div><small>Teams saved</small><b>${savedN}/${open.length}</b><span>open matches</span></div></div></section>`);
-  return fxhL + (nx ? `<div class="fxt" role="status"><span class="fxt-k">⏰ Next lock</span><b>${esc(tcode(nx.team_a))} v ${esc(tcode(nx.team_b))}</b><span class="fxt-cd" data-lockhms="${lockAt(nx)}">${hhmmss(lockAt(nx) - Date.now()).map((v, i) => `<i><b>${v}</b><small>${['Hrs', 'Min', 'Sec'][i]}</small></i>`).join('<em>:</em>')}</span></div>` : '') +
+  const finN = G.ms.filter(m => !isOpen(m)).length, tab = S.cache.fxTab === 'fin' ? 'fin' : 'up';
+  const tabs = `<div class="fx-tabs" role="tablist"><button type="button" role="tab" class="${tab === 'up' ? 'on' : ''}" data-act="fxtab" data-v="up">📅 Upcoming <small>${open.length}</small></button><button type="button" role="tab" class="${tab === 'fin' ? 'on' : ''}" data-act="fxtab" data-v="fin">🏁 Finished <small>${finN}</small></button></div>`;
+  if (tab === 'fin') return fxhL + tabs + await finishedHtml();
+  return fxhL + tabs + (nx ? `<div class="fxt" role="status"><span class="fxt-k">⏰ Next lock</span><b>${esc(tcode(nx.team_a))} v ${esc(tcode(nx.team_b))}</b><span class="fxt-cd" data-lockhms="${lockAt(nx)}">${hhmmss(lockAt(nx) - Date.now()).map((v, i) => `<i><b>${v}</b><small>${['Hrs', 'Min', 'Sec'][i]}</small></i>`).join('<em>:</em>')}</span></div>` : '') +
     (open.length ? `<h3 class="gh">Upcoming matches</h3><div class="fxc-list">${open.map(fxCard).join('')}</div>` : `<div class="sec glass empty"><b>No match open for fantasy right now</b>The next S09 fixtures open here automatically from the website schedule.</div>`) +
     `<details class="sec glass fxr"><summary>How points work</summary><p class="small muted" style="margin:8px 0 0">${rulesHtml('fantasy')}</p></details>` +
     (past.length ? `<h3 class="gh">Your past teams</h3><div class="grid">${past.map(fxPast).join('')}</div>` : '');
@@ -1239,6 +1242,27 @@ async function teamView(mid, who, name) {
 }
 const teamChip = (mid, r, extra = '') => `<button type="button" class="ct-m tm${r.is_me ? ' me' : ''}" data-act="ctteam" data-m="${esc(mid)}" data-w="${esc(r.who)}" data-n="${esc(r.name)}" title="See ${esc(r.name)}’s team">${esc(r.name)}${r.is_me ? ' (you)' : ''}${extra} 👁</button>`;
 
+// ---- finished matches: result, every fan's team ranked by points (tap to view), and the match's contest winners
+async function finishedHtml() {
+  const fin = G.ms.filter(m => !isOpen(m)).sort((a, b) => b.starts_at.localeCompare(a.starts_at)).slice(0, 30);
+  if (!fin.length) return '<div class="sec glass empty"><b>No finished matches yet</b>Matches show here once they lock.</div>';
+  const openId = S.cache.fxFin || fin[0].match_id;
+  const cards = await Promise.all(fin.map(async m => {
+    const r = G.ix.result[m.match_id], mine = G.FM[m.match_id], myPts = mine && r ? fantasyPoints(mine, r).total : null, open = m.match_id === openId;
+    const head = `<button type="button" class="fin-h" data-act="fxfin" data-v="${esc(m.match_id)}" aria-expanded="${open}">
+      <span class="fin-t">${tBadge(m.team_a)} <b>${esc(tcode(m.team_a))} v ${esc(tcode(m.team_b))}</b> ${tBadge(m.team_b)}</span>
+      <span class="fin-s">${new Date(m.starts_at).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })} · ${r ? `🏆 ${r.winner ? esc(tcode(r.winner)) + esc((r.text || ' won').replace(r.winner, '')) : 'No result'}${r.potm ? ` · POTM ${esc(pname(r.potm))}` : ''}` : Date.now() < Date.parse(m.starts_at) ? '🔒 Locked · starts soon' : '⏳ Scorecard soon'}</span>
+      <span class="fin-me">${mine ? (myPts != null ? `You: <b>${myPts}</b> pts` : 'Your team is in') : 'You didn’t play'}</span><span class="fin-x">${open ? '▲' : '▼'}</span></button>`;
+    if (!open) return `<div class="fin glass">${head}</div>`;
+    const teams = (G.gf || []).filter(x => x.match_id === m.match_id).map(x => ({ ...x, pts: r ? fantasyPoints(x, r).total : null })).sort((a, b) => (b.pts ?? -1e9) - (a.pts ?? -1e9) || a.name.localeCompare(b.name));
+    const list = teams.length ? `<ol class="fin-l">${teams.map((x, i) => `<li class="${x.is_me ? 'me' : ''}"><span class="fin-r">${r ? i + 1 : '•'}</span><button type="button" class="lnk-team" data-act="ctteam" data-m="${esc(m.match_id)}" data-w="${esc(x.who)}" data-n="${esc(x.name)}">${esc(x.name)}${x.is_me ? ' (you)' : ''} 👁</button><span class="faint small">C ${esc(pname(x.captain))} · VC ${esc(pname(x.vice))}</span><b>${x.pts == null ? '—' : x.pts}</b></li>`).join('')}</ol>`
+      : '<p class="faint">No fantasy teams for this match.</p>';
+    const ct = await contestResultsHtml(m.match_id);
+    return `<div class="fin glass open">${head}<div class="fin-b"><h4>⭐ All teams (${teams.length})</h4><p class="faint small" style="margin:0 0 6px">Tap a name to see the full team.</p>${list}${ct}</div></div>`;
+  }));
+  return `<div class="fin-list">${cards.join('')}</div>`;
+}
+
 function contestResults(m) {
   const mine = (G.ct || []).filter(r => r.match_id === m.match_id); if (!mine.length) return '';
   const res = G.ix.result[m.match_id], byWho = {}; G.gf.filter(r => r.match_id === m.match_id).forEach(r => { byWho[r.who] = r; });
@@ -1278,8 +1302,10 @@ VIEWS.board = async () => {
 };
 
 // ---- contest results for everyone: every battle, challenge and LCL Battle of matches in the last 14 days
-async function contestResultsHtml() {
-  let rows = []; try { rows = await api.contestBoard(); } catch (_) { return ''; } if (!rows.length) return '';
+let CB_CACHE = null;
+async function contestResultsHtml(only) {
+  let rows = []; try { rows = only && CB_CACHE ? CB_CACHE : (CB_CACHE = await api.contestBoard()); } catch (_) { return ''; }
+  if (only) rows = rows.filter(r => r.match_id === only); if (!rows.length) return '';
   const byM = {}; rows.forEach(r => { const m = (byM[r.match_id] = byM[r.match_id] || {}), c = (m[r.contest_id] = m[r.contest_id] || { size: r.size, no: r.no, priv: r.is_private, settled: r.settled, rows: [] }); c.rows.push(r); });
   const order = Object.keys(byM).sort((a, b) => { const fa = G.fxById[a], fb = G.fxById[b]; return Date.parse(fb?.start || 0) - Date.parse(fa?.start || 0); });
   const rank = c => [3, 5, 10, 100].indexOf(c.size) + (c.priv ? 10 : 0);
@@ -1295,6 +1321,7 @@ async function contestResultsHtml() {
     }).join('');
     return `<div class="cr-m"><h4>${esc(tcode(fx.a || ''))} v ${esc(tcode(fx.b || ''))} <span class="faint small">${fx.start ? new Date(fx.start).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }) : ''}${r ? '' : ' · scorecard soon'}</span></h4>${body}</div>`;
   }).join('');
+  if (only) return `<h4 style="margin-top:14px">🏆 Contests</h4>${blocks.replace(/<h4>[\s\S]*?<\/h4>/, '')}`;
   return `<section class="sec glass"><h3>🏆 Contest results</h3><p>Every battle, challenge and LCL Battle, published when the match scorecard is on the website. Coins are paid automatically.</p>${blocks}</section>`;
 }
 
@@ -1325,6 +1352,8 @@ async function gamesClick(act, el, v) {
   if (act === 'gsave') { const m = el.dataset.m, d = G.draft[m]; busy(el, true); await api.savePrediction({ match_id: m, pick: d.pick, potm: d.potm || null, top_bat: d.top_bat || null, top_bowl: d.top_bowl || null }); delete G.draft[m]; toast('Your picks are saved', 'ok'); showTab(); return true; }
   if (act === 'claim') { await claimBonus(el); return true; }
   if (act === 'coins') { if (S.wallet && Date.parse(S.wallet.next_bonus_at) <= Date.now()) await claimBonus(el); else { S.tab = 'fantasy'; showTab(); } return true; }
+  if (act === 'fxtab') { S.cache.fxTab = v; CB_CACHE = null; showTab(); return true; }
+  if (act === 'fxfin') { S.cache.fxFin = S.cache.fxFin === v ? '__none' : v; showTab(); return true; }
   if (act === 'ctteam') { await teamView(el.dataset.m, el.dataset.w, el.dataset.n); return true; }
   if (act === 'ctleave') {
     if (!await confirmBox(`Leave ${el.dataset.n}?`, 'You can leave because this contest isn’t full yet. Your coin comes back if you paid one. You can join again later.', 'Leave', 'red')) return true;
