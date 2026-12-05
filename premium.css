@@ -236,3 +236,25 @@ body{background:var(--bg)}
 .ct-f{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:6px}.ct-f>span{font-size:12px;color:var(--muted)}.ct-f .hot{color:#ff6b6b;font-weight:700}
 .ct-ok{color:#3ddc97!important;font-weight:800}
 .ctr .ct{margin-top:8px}.ctr .list{margin-top:6px}
+
+/* ---- gold coins & contest tiers */
+.coinchip{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;border:1px solid rgba(255,196,0,.45);background:linear-gradient(180deg,rgba(255,196,0,.18),rgba(255,140,0,.08));color:#ffd54a;font:inherit;font-size:14px;cursor:pointer;margin-left:auto;margin-right:8px}
+.coinchip b{color:#fff;font-size:15px}
+.coinchip[hidden]{display:none}
+.wal{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;align-items:center;padding:14px 16px;margin-bottom:16px;border-radius:16px;border:1px solid rgba(255,196,0,.35);background:radial-gradient(120% 140% at 0% 0%,rgba(255,196,0,.22),rgba(255,120,0,.06) 60%,transparent)}
+.wal-c{display:flex;align-items:baseline;gap:6px;font-size:26px}
+.wal-c b{font-size:34px;color:#ffd54a;line-height:1}
+.wal-c small{font-size:12px;color:var(--muted,#9aa)}
+.wal-t{display:flex;flex-direction:column;gap:2px}
+.wal-t b{font-size:14px}.wal-t span{font-size:12px;color:var(--muted,#9aa)}
+.wal-h{grid-column:1/-1}.wal-h summary{cursor:pointer;font-size:13px;color:#ffd54a}
+.wal-h .up{color:#4ade80;font-weight:700}.wal-h .dn{color:#f87171;font-weight:700}
+.tier{display:flex;align-items:center;gap:10px}
+.tier span{font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;padding:3px 9px;border-radius:999px}
+.tier.dia span{background:rgba(120,200,255,.16);color:#8fd3ff;border:1px solid rgba(120,200,255,.4)}
+.tier.gld span{background:rgba(255,196,0,.16);color:#ffd54a;border:1px solid rgba(255,196,0,.45)}
+.ct.goldc{border-color:rgba(255,196,0,.5)!important;background:linear-gradient(180deg,rgba(255,196,0,.1),transparent)}
+.ct-pay{margin:6px 0 8px;font-size:13px;color:#ffd54a}
+.ct-pay.win{font-weight:800;font-size:15px}
+@media (max-width:560px){.coinchip{padding:5px 9px;margin-right:4px}.wal{grid-template-columns:1fr}}
+.ct-new{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}.ct-new .btn{justify-content:center;width:100%}
