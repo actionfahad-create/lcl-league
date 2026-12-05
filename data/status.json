@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-05T15:22:23.000Z",
+ "updated": "2026-12-05T16:28:15.000Z",
  "fixtures": [
   {
    "id": "s-2026-11-05-indiaa-irelandd",
@@ -1370,6 +1370,15 @@
     "CHENNAI SUPER KINGS",
     "GUJARAT TITANS"
    ]
+  },
+  {
+   "id": "kkno1386",
+   "date": "2026-12-05T20:30",
+   "tournament": "LCL S09",
+   "teams": [
+    "SUNRISERS HYDERABAD",
+    "LUCKNOW SUPER GAINTS"
+   ]
   }
  ],
  "home": {
@@ -1402,12 +1411,20 @@
     "nrr": 4.904
    },
    {
-    "name": "Sunrisers Hyderabad",
-    "code": "SH",
-    "p": 2,
+    "name": "Lucknow Super Giants",
+    "code": "LSG",
+    "p": 3,
     "w": 2,
     "pts": 4,
-    "nrr": 3.412
+    "nrr": 1.556
+   },
+   {
+    "name": "Sunrisers Hyderabad",
+    "code": "SH",
+    "p": 3,
+    "w": 2,
+    "pts": 4,
+    "nrr": -0.169
    },
    {
     "name": "Mumbai Indians",
@@ -1416,14 +1433,6 @@
     "w": 1,
     "pts": 2,
     "nrr": 1.235
-   },
-   {
-    "name": "Lucknow Super Giants",
-    "code": "LSG",
-    "p": 2,
-    "w": 1,
-    "pts": 2,
-    "nrr": -1.562
    },
    {
     "name": "Rajasthan Royals",
