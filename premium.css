@@ -294,3 +294,17 @@ nav.tabs{background:rgba(6,14,36,.97);-webkit-backdrop-filter:blur(12px);backdro
 .pi-b.s{background:#1f6feb!important;color:#fff}
 .xi.subs .cv:not(.sw){width:auto;padding:0 10px;white-space:nowrap;font-size:12px}
 .pl.dim{opacity:.35}
+/* ---- login bonus timer */
+.coinchip{flex-direction:column;align-items:stretch;gap:2px;padding:5px 12px 6px;position:relative;overflow:hidden;line-height:1.1}
+.coinchip .cc-row{display:flex;align-items:center;justify-content:center;gap:5px}
+.coinchip .cc-t{font-size:11px;font-weight:700;color:#ffd54a;text-align:center;font-variant-numeric:tabular-nums;letter-spacing:.02em}
+.coinchip .cc-p{position:absolute;left:0;right:0;bottom:0;height:3px;background:rgba(255,255,255,.08)}
+.coinchip .cc-p i,.wal-p i{display:block;height:100%;width:0;background:linear-gradient(90deg,#ffb300,#ffe082);transition:width .9s linear}
+.coinchip.ready{border-color:#ffd54a;box-shadow:0 0 0 0 rgba(255,213,74,.7);animation:ccPulse 1.6s infinite}
+.coinchip.ready .cc-t{color:#fff;background:linear-gradient(90deg,#ff9800,#ffd54a);border-radius:6px;padding:1px 6px;color:#1a1300}
+@keyframes ccPulse{0%{box-shadow:0 0 0 0 rgba(255,213,74,.6)}70%{box-shadow:0 0 0 10px rgba(255,213,74,0)}100%{box-shadow:0 0 0 0 rgba(255,213,74,0)}}
+@media (prefers-reduced-motion:reduce){.coinchip.ready{animation:none}}
+.wal-p{height:8px;border-radius:999px;background:rgba(255,255,255,.1);overflow:hidden;margin:8px 0}
+.wal [data-act=claim]{font-variant-numeric:tabular-nums}
+.wal.ready{border-color:#ffd54a}
+.coinchip{white-space:nowrap;min-width:max-content}.coinchip .cc-row{white-space:nowrap}
