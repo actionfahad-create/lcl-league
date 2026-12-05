@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-04T18:12:51.565541Z",
+ "updated": "2026-12-05T15:22:23.000Z",
  "fixtures": [
   {
    "id": "s-2026-11-05-indiaa-irelandd",
@@ -1361,6 +1361,15 @@
     "KOLKATA KNIGHT RIDERS",
     "RAJASTHAN ROYALS"
    ]
+  },
+  {
+   "id": "jwle8600",
+   "date": "2026-12-05T19:30",
+   "tournament": "LCL S09",
+   "teams": [
+    "CHENNAI SUPER KINGS",
+    "GUJARAT TITANS"
+   ]
   }
  ],
  "home": {
@@ -1369,20 +1378,20 @@
   "q": 4,
   "table": [
    {
+    "name": "Gujarat Titans",
+    "code": "GT",
+    "p": 3,
+    "w": 3,
+    "pts": 6,
+    "nrr": 6.837
+   },
+   {
     "name": "Delhi Capitals",
     "code": "DC",
     "p": 2,
     "w": 2,
     "pts": 4,
     "nrr": 14.982
-   },
-   {
-    "name": "Gujarat Titans",
-    "code": "GT",
-    "p": 2,
-    "w": 2,
-    "pts": 4,
-    "nrr": 6.957
    },
    {
     "name": "Kolkata Knight Riders",
@@ -1417,20 +1426,20 @@
     "nrr": -1.562
    },
    {
-    "name": "Chennai Super Kings",
-    "code": "CSK",
-    "p": 2,
-    "w": 0,
-    "pts": 0,
-    "nrr": -4.435
-   },
-   {
     "name": "Rajasthan Royals",
     "code": "RR",
     "p": 2,
     "w": 0,
     "pts": 0,
     "nrr": -4.9
+   },
+   {
+    "name": "Chennai Super Kings",
+    "code": "CSK",
+    "p": 3,
+    "w": 0,
+    "pts": 0,
+    "nrr": -5.076
    },
    {
     "name": "Punjab Kings",
