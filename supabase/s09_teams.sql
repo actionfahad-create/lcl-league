@@ -307,3 +307,18 @@ revoke all on function public.settle_core(text, jsonb) from public, anon, authen
 grant execute on function public.contest_status(text), public.fc_tiers(text), public.fc_tiers_s(text, int), public.join_contest(text, int, int, int), public.create_challenge(text, int, int, int), public.join_challenge(text, int),
   public.switch_contest_team(bigint, int), public.leave_contest(bigint), public.delete_team(text, int), public.pick_stats(text),
   public.games_fantasy(), public.contest_board(), public.my_contests(), public.fm_has_team(text, int) to authenticated;
+
+-- ── Optional email at sign-up: members who skip email get a private placeholder
+--    address (m<digits>@members.lcl-league.netlify.app). Confirm it automatically
+--    so they can sign in straight away with mobile + password.
+create or replace function public.lcl_autoconfirm_nomail() returns trigger
+language plpgsql security definer set search_path = public, auth as $$
+begin
+  if lower(new.email) like '%@members.lcl-league.netlify.app' and new.email_confirmed_at is null then
+    new.email_confirmed_at := now();
+  end if;
+  return new;
+end $$;
+drop trigger if exists lcl_autoconfirm_nomail on auth.users;
+create trigger lcl_autoconfirm_nomail before insert or update on auth.users
+  for each row execute function public.lcl_autoconfirm_nomail();

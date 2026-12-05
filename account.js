@@ -59,6 +59,9 @@ function pwCheck(p, ctx = {}) {
   const score = Object.values(r).filter(Boolean).length + (p.length >= 12 ? 1 : 0) - (bad ? 2 : 0);
   return { r, bad, ok: Object.values(r).every(Boolean) && !bad, score: Math.max(0, score) };
 }
+const NOMAIL = '@members.lcl-league.netlify.app';
+const noMailFor = m => 'm' + String(m).replace(/\D/g, '') + NOMAIL;
+const realEmail = e => (e && !String(e).toLowerCase().endsWith(NOMAIL)) ? e : '';
 const okEmail = e => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e) && e.length <= 254;
 
 // ---------------------------------------------------------------- dates (Dubai, UTC+4, no DST)
@@ -182,10 +185,11 @@ async function liveApi() {
     async session() { return (await sb.auth.getSession()).data.session; },
     async profile() { const id = await uid(); return id ? ok(await sb.from('profiles').select('*').eq('id', id).maybeSingle()) : null; },
     async register({ full_name, mobile, email, password }) {
+      const noMail = !email; if (noMail) email = noMailFor(mobile);
       const { data, error } = await sb.auth.signUp({ email, password, options: { data: { full_name, mobile }, emailRedirectTo: here } });
       if (error) throw new Error(friendly(error.message));
-      if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) throw new Error('This email is already registered. Sign in, or use “Forgot password”.');
-      return { confirm: !data.session };
+      if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) throw new Error(noMail ? 'This mobile number is already registered. Try signing in instead.' : 'This email is already registered. Sign in, or use “Forgot password”.');
+      return { confirm: !data.session, noMail };
     },
     async loginMobile(mobile, password) { const t = await fn('mobile-login', { mobile, password }); ok(await sb.auth.setSession(t)); },
     async loginGoogle() { ok(await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: here } })); },
@@ -310,7 +314,7 @@ function demoApi() {
     async profile() { return me() ? { ...me() } : null; },
     async register({ full_name, mobile, email, password }) {
       await wait(); if (users.some(u => u.mobile === mobile)) throw new Error('This mobile number is already registered. Try signing in instead.');
-      if (users.some(u => u.email === email)) throw new Error('This email is already registered. Sign in, or use “Forgot password”.');
+      if (email && users.some(u => u.email === email)) throw new Error('This email is already registered. Sign in, or use “Forgot password”.');
       const u = mk('u-' + Date.now(), full_name, mobile, email, 'user'); users.push(u); pw[u.id] = password; return { confirm: true };
     },
     async loginMobile(mobile, password) {
@@ -522,13 +526,13 @@ function renderAuth(view, opt = {}) {
     <form data-form="register" novalidate><p class="err" role="alert"></p>
     <label class="fld"><span>Full name</span><input name="full_name" autocomplete="name" required minlength="2" maxlength="80" placeholder="As known in LCL"></label>
     ${mobileField('mobile', '')}
-    <label class="fld"><span>Email</span><input name="email" type="email" autocomplete="email" required maxlength="254" placeholder="you@example.com"></label>
+    <label class="fld"><span>Email <span class="faint">(optional)</span></span><input name="email" type="email" autocomplete="email" maxlength="254" placeholder="you@example.com — you can skip this"></label>
     ${pwField('password', 'Password', { meter: true, auto: 'new-password' })}${pwField('confirm', 'Confirm password', { auto: 'new-password' })}
-    <p class="faint small" style="margin:-4px 0 16px">Your mobile number and email stay private — only you and LCL admins can see them.</p>
+    <p class="faint small" style="margin:-4px 0 16px">You sign in with your <b>mobile number</b> and password. Email is optional — add one only if you want to reset your password by email. Your details stay private.</p>
     <button class="btn gold wide">Create account</button></form>${google}`;
   if (view === 'forgot') body = `${top('Reset password', 'We’ll email you a secure link to set a new password')}${note}
     <form data-form="forgot" novalidate><p class="err" role="alert"></p><label class="fld"><span>Email on your account</span><input name="email" type="email" autocomplete="email" required></label>
-    <button class="btn gold wide">Send reset link</button></form><button class="lnk back" data-act="go" data-v="login">← Back to sign in</button>`;
+    <button class="btn gold wide">Send reset link</button></form><p class="faint small" style="margin:12px 0 0">No email on your account? Message an LCL admin with your mobile number — they can give you a new password.</p><button class="lnk back" data-act="go" data-v="login">← Back to sign in</button>`;
   if (view === 'sent') body = `${top('Check your inbox', '')}<div class="okmsg">${esc(opt.msg || 'If that email is on an LCL account, a reset link is on its way. It expires in 1 hour.')}</div><button class="btn wide" data-act="go" data-v="login">Back to sign in</button>`;
   if (view === 'confirm') body = `${top('Almost there', '')}<div class="okmsg">We sent a confirmation link to <b>${esc(opt.email)}</b>. Open it to activate your account, then sign in with your mobile number.</div><button class="btn gold wide" data-act="go" data-v="login">Go to sign in</button>`;
   if (view === 'reset') body = `${top('New password', 'Choose a strong password you don’t use elsewhere')}
@@ -556,11 +560,13 @@ async function onAuthForm(name, form, btn) {
       const full = v('full_name'), m = mob(), email = v('email').toLowerCase(), p = form.password.value;
       if (full.length < 2) return showErr(form, 'Please enter your full name.');
       if (!m) return showErr(form, 'Please enter a valid mobile number (pick the right country).');
-      if (!okEmail(email)) return showErr(form, 'Please enter a valid email address.');
+      if (email && !okEmail(email)) return showErr(form, 'That email doesn’t look right — fix it, or leave it empty.');
       const c = pwCheck(p, { mobile: m }); if (!c.ok) return showErr(form, c.bad || 'Password needs 8+ characters with uppercase, lowercase, a number and a symbol.');
       if (p !== form.confirm.value) return showErr(form, 'The two passwords don’t match.');
       busy(btn, true); const r = await api.register({ full_name: full, mobile: m, email, password: p });
-      if (r.confirm) renderAuth('confirm', { email }); return;
+      if (r.confirm && email) renderAuth('confirm', { email });
+      else if (r.confirm) { busy(btn, true); try { await api.loginMobile(m, p); } catch (_) { renderAuth('login', { msg: 'Account created. Sign in with your mobile number and password.' }); } }
+      return;
     }
     if (name === 'forgot') {
       const email = v('email').toLowerCase(); if (!okEmail(email)) return showErr(form, 'Please enter a valid email address.');
@@ -704,7 +710,7 @@ VIEWS.home = async () => {
       <h1 class="name">${esc(p.full_name)}</h1>
       <div class="lclid">${esc(lclId(p))}</div>
       <div class="badges">
-        <span class="bdg ${verifiedEmail ? 'green' : 'dim'}">${verifiedEmail ? '✔ Email verified' : 'Email not verified'}</span>
+        ${realEmail(p.email) ? `<span class="bdg ${verifiedEmail ? 'green' : 'dim'}">${verifiedEmail ? '✔ Email verified' : 'Email not verified'}</span>` : ''}
         <span class="bdg gold">✔ Mobile on file</span>
         <span class="bdg">${flag} ${esc(country)}</span>
         <span class="bdg">${p.team ? '🛡️ ' + esc(p.team) : '🛡️ No team yet'}</span>
@@ -739,13 +745,13 @@ VIEWS.home = async () => {
 
   <div class="dash-grid two" style="margin-top:20px">
     <section class="pcard"><h3>Profile details</h3><p class="sub">Only you and LCL admins can see your mobile number and email.</p>
-      ${kv([['Full name', esc(p.full_name)], ['Mobile', esc(fmtMobile(p.mobile))], ['Email', esc(p.email || '—')], ['Country', `${flag} ${esc(country)}`], ['Joined', esc(new Date(p.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }))], ['Last active', p.last_seen ? esc(fmtDT(p.last_seen)) : 'Not recorded yet']])}
+      ${kv([['Full name', esc(p.full_name)], ['Mobile', esc(fmtMobile(p.mobile))], ['Email', esc(realEmail(p.email) || 'Not added')], ['Country', `${flag} ${esc(country)}`], ['Joined', esc(new Date(p.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }))], ['Last active', p.last_seen ? esc(fmtDT(p.last_seen)) : 'Not recorded yet']])}
       <div class="row" style="margin-top:14px"><button class="btn sm gold" data-act="tab" data-v="profile">Edit profile</button><button class="btn sm" data-act="tab" data-v="security">Change password</button></div>
     </section>
 
     <section class="pcard"><h3>Security center</h3><p class="sub">Your account protection at a glance.</p>
       ${kv([
-        ['Email verification', verifiedEmail ? '<span style="color:#bbf7d0">Verified</span>' : '<span style="color:var(--amber)">Not verified</span>'],
+        ['Email verification', !realEmail(p.email) ? '<span class="faint">No email added</span>' : verifiedEmail ? '<span style="color:#bbf7d0">Verified</span>' : '<span style="color:var(--amber)">Not verified</span>'],
         ['Mobile number', p.mobile ? '<span style="color:#bbf7d0">On file</span>' : '<span style="color:var(--amber)">Missing</span>'],
         ['Mobile OTP', '<span class="faint">Not enabled yet</span>'],
         ['Last login device', '<span class="faint">Not recorded yet</span>'],
@@ -1595,7 +1601,7 @@ VIEWS.profile = async () => {
     <form data-form="profile" novalidate style="max-width:520px"><p class="err" role="alert"></p>
       <label class="fld"><span>Full name</span><input name="full_name" required minlength="2" maxlength="80" value="${esc(p.full_name)}" autocomplete="name"></label>
       ${mobileField('mobile', p.mobile)}
-      <label class="fld"><span>Email</span><input value="${esc(p.email || '')}" readonly></label>
+      <label class="fld"><span>Email</span><input value="${esc(realEmail(p.email) || 'Not added')}" readonly></label>
       <dl class="kv" style="margin:0 0 18px"><dt>Role</dt><dd><span class="chip ${p.role}">${esc(roleName(p.role))}</span>${p.team ? ` <span class="muted">· ${esc(p.team)}</span>` : ''}</dd><dt>Member since</dt><dd>${new Date(p.created_at).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}</dd></dl>
       <button class="btn gold">Save changes</button></form></section>`;
 };
@@ -1674,7 +1680,7 @@ function drawUsers() {
   const list = (S.cache.users || []).filter(u => (!r || (r === 'blocked' ? u.blocked : u.role === r)) && (!q || [u.full_name, u.mobile, u.email].some(x => String(x || '').toLowerCase().replace(/\s/g, '').includes(q))));
   const self = S.profile.id;
   $('#ulist').innerHTML = list.slice(0, 200).map(u => `<div class="item" data-uid="${esc(u.id)}"><span class="av" style="width:42px;height:42px">${esc(initials(u.full_name))}</span>
-    <div class="main"><b>${esc(u.full_name)} ${u.blocked ? '<span class="chip blocked">Blocked</span>' : ''}${u.id === self ? ' <span class="faint small">(you)</span>' : ''}</b><span class="faint small">${esc(fmtMobile(u.mobile))} · ${esc(u.email || '—')}</span></div>
+    <div class="main"><b>${esc(u.full_name)} ${u.blocked ? '<span class="chip blocked">Blocked</span>' : ''}${u.id === self ? ' <span class="faint small">(you)</span>' : ''}</b><span class="faint small">${esc(fmtMobile(u.mobile))} · ${esc(realEmail(u.email) || 'no email')}</span></div>
     <div class="acts">${u.id === self ? `<span class="chip ${u.role}">${esc(roleName(u.role))}</span>` : `<select class="inp" data-role aria-label="Role"><option value="user"${u.role === 'user' ? ' selected' : ''}>Member</option><option value="team_owner"${u.role === 'team_owner' ? ' selected' : ''}>Team owner</option><option value="admin"${u.role === 'admin' ? ' selected' : ''}>Admin</option></select>
       <input class="inp" data-team list="teamlist" placeholder="Team" value="${esc(u.team || '')}" style="width:120px;${u.role === 'team_owner' ? '' : 'display:none'}" aria-label="Team">
       <button class="btn sm blue" data-act="urole">Save role</button><button class="btn sm${u.blocked ? '' : ' red'}" data-act="ublock">${u.blocked ? 'Unblock' : 'Block'}</button>`}<button class="btn sm gold" data-act="ugift">🎁 Gift coins</button><button class="btn sm" data-act="ureset">Reset password</button>${u.id === self ? '' : '<button class="btn sm red" data-act="udel">Delete</button>'}</div></div>`).join('') || '<p class="faint">No matching accounts.</p>';
@@ -1885,13 +1891,13 @@ app.addEventListener('click', async e => {
         busy(el, true); await api.admin({ action: block ? 'block' : 'unblock', user_id: id }); toast(block ? 'Account blocked' : 'Account unblocked', 'ok');
       }
       if (act === 'udel') {
-        const ok = await modal(`<h4>Delete this account?</h4><p class="muted"><b>${esc(u.full_name)}</b> (${esc(u.email || fmtMobile(u.mobile))}) will be removed for good, with their profile, photo, votes, Top 4 pick and fantasy team. This can’t be undone. If you only want to stop them signing in, use <b>Block</b> instead.</p><label class="fld"><span>Type DELETE to confirm</span><input data-delok autocomplete="off" placeholder="DELETE"></label><div class="row"><button class="btn" data-v="">Cancel</button><button class="btn red" data-v="go">Delete account</button></div>`, { check: b => b.dataset.v !== 'go' || ($('[data-delok]')?.value || '').trim() === 'DELETE' });
+        const ok = await modal(`<h4>Delete this account?</h4><p class="muted"><b>${esc(u.full_name)}</b> (${esc(realEmail(u.email) || fmtMobile(u.mobile))}) will be removed for good, with their profile, photo, votes, Top 4 pick and fantasy team. This can’t be undone. If you only want to stop them signing in, use <b>Block</b> instead.</p><label class="fld"><span>Type DELETE to confirm</span><input data-delok autocomplete="off" placeholder="DELETE"></label><div class="row"><button class="btn" data-v="">Cancel</button><button class="btn red" data-v="go">Delete account</button></div>`, { check: b => b.dataset.v !== 'go' || ($('[data-delok]')?.value || '').trim() === 'DELETE' });
         if (ok !== 'go') return;
         busy(el, true); await api.admin({ action: 'delete', user_id: id });
         S.cache.users = S.cache.users.filter(x => x.id !== id); toast('Account deleted', 'ok'); return drawUsers();
       }
       if (act === 'ureset') {
-        const mode = await modal(`<h4>Reset password</h4><p class="muted">For ${esc(u.full_name)}</p><div class="list"><button class="btn wide" data-v="email">Email them a reset link</button><button class="btn wide" data-v="temp">Create a temporary password</button></div><div class="row"><button class="btn" data-v="">Cancel</button></div>`);
+        const mode = await modal(`<h4>Reset password</h4><p class="muted">For ${esc(u.full_name)}</p><div class="list">${realEmail(u.email) ? '<button class="btn wide" data-v="email">Email them a reset link</button>' : '<p class="faint small">No email on this account — use a temporary password.</p>'}<button class="btn wide" data-v="temp">Create a temporary password</button></div><div class="row"><button class="btn" data-v="">Cancel</button></div>`);
         if (!mode) return;
         const r = await api.admin({ action: 'reset_password', user_id: id, mode });
         if (r.temp_password) { const c = await modal(`<h4>Temporary password</h4><p class="muted">Share it with ${esc(u.full_name)} privately. It won’t be shown again — ask them to change it after signing in.</p><div class="code">${esc(r.temp_password)}</div><div class="row"><button class="btn" data-v="">Close</button><button class="btn gold" data-v="copy">Copy &amp; close</button></div>`); if (c === 'copy') navigator.clipboard?.writeText(r.temp_password).then(() => toast('Copied', 'ok'), () => { }); }
