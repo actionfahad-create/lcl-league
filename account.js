@@ -364,10 +364,10 @@ function demoApi() {
     async myFantasyMatches() { return gf.filter(r => r.user_id === me().id).map(r => ({ ...r })); },
     async saveFantasyMatch(r) { await wait(); const m = matches.find(x => x.match_id === r.match_id); need(m && Date.now() < Date.parse(m.starts_at) && new Set(r.players).size === 6 && r.players.includes(r.captain) && r.players.includes(r.vice) && r.captain !== r.vice); const i = gf.findIndex(x => x.user_id === me().id && x.match_id === r.match_id); const row = { ...r, user_id: me().id }; i >= 0 ? gf[i] = row : gf.push(row); },
     async gamesPredictions() { return gp.filter(r => { const m = matches.find(x => x.match_id === r.match_id); return m && Date.now() >= Date.parse(m.starts_at); }).map(r => ({ ...r, who: r.user_id, name: (users.find(u => u.id === r.user_id)?.full_name || 'Member').split(' ')[0], is_me: r.user_id === me().id })); },
-    async contestStatus(mid) { return [3, 5, 10].map(size => { const mine = ct.find(c => c.match_id === mid && c.size === size && !c.code && c.users.includes(me().id)), open = ct.find(c => c.match_id === mid && c.size === size && !c.code && c.users.length < size); const c = mine || open; return { size, joined: !!mine, contest_id: c ? c.id : null, filled: c ? c.users.length : 0, contests: ct.filter(x => x.match_id === mid && x.size === size && !x.code).length }; }); },
-    async joinContest(mid, size) { await wait(); need(gf.some(r => r.user_id === me().id && r.match_id === mid)); if (ct.some(c => c.match_id === mid && c.size === size && !c.code && c.users.includes(me().id))) throw new Error(`You are already in a ${size} player contest for this match.`); let c = ct.find(x => x.match_id === mid && x.size === size && !x.code && x.users.length < size); if (!c) { c = { id: ct.length + 1, match_id: mid, size, code: null, users: ['u-owner'] }; ct.push(c); } c.users.push(me().id); return c.id; },
-    async createChallenge(mid, size) { await wait(); need(gf.some(r => r.user_id === me().id && r.match_id === mid)); const code = Math.random().toString(36).slice(2, 8).toUpperCase(); coin(me().id, -1, 'challenge'); ct.push({ id: ct.length + 1, match_id: mid, size, code, fee: 1, users: [me().id], by: me().id }); return code; },
-    async wallet() { const w = wal[me().id]; let welcome = false, bonus = 0; if (!w) { wal[me().id] = { coins: 0, at: Date.now() }; coin(me().id, 10, 'welcome'); welcome = true; } else if (Date.now() - w.at >= 36e6) { w.at = Date.now(); coin(me().id, 1, 'bonus'); bonus = 1; } const x = wal[me().id]; return { coins: x.coins, next_bonus_at: new Date(x.at + 36e6).toISOString(), welcome, bonus }; },
+    async contestStatus(mid) { return [3, 5, 10].map(size => { const mine = ct.find(c => c.match_id === mid && c.size === size && !c.code && c.users.includes(me().id)), open = ct.find(c => c.match_id === mid && c.size === size && !c.code && c.users.length < size); const c = mine || open; return { size, joined: !!mine, contest_id: c ? c.id : null, filled: c ? c.users.length : 0, contests: ct.filter(x => x.match_id === mid && x.size === size && !x.code).length, fee: c ? c.fee || 0 : feeFor(matches.find(x => x.match_id === mid)) }; }); },
+    async joinContest(mid, size) { await wait(); need(gf.some(r => r.user_id === me().id && r.match_id === mid)); if (ct.some(c => c.match_id === mid && c.size === size && !c.code && c.users.includes(me().id))) throw new Error(`You are already in a ${size} player contest for this match.`); let c = ct.find(x => x.match_id === mid && x.size === size && !x.code && x.users.length < size); const fe = feeFor(matches.find(x => x.match_id === mid)); if (!c) { c = { id: ct.length + 1, match_id: mid, size, code: null, fee: fe, users: ['u-owner'] }; ct.push(c); } if (c.fee) coin(me().id, -c.fee, 'contest'); c.users.push(me().id); return c.id; },
+    async createChallenge(mid, size) { await wait(); need(gf.some(r => r.user_id === me().id && r.match_id === mid)); const code = Math.random().toString(36).slice(2, 8).toUpperCase(); const fe = feeFor(matches.find(x => x.match_id === mid)); if (fe) coin(me().id, -fe, 'challenge'); ct.push({ id: ct.length + 1, match_id: mid, size, code, fee: fe, users: [me().id], by: me().id }); return code; },
+    async wallet() { const w = wal[me().id]; let welcome = false, bonus = 0; if (!w) { wal[me().id] = { coins: 0, at: Date.now() }; coin(me().id, 10, 'welcome'); welcome = true; } else if (Date.now() - w.at >= 36e6) { w.at = Date.now(); coin(me().id, 1, 'bonus'); bonus = 1; } const x = wal[me().id]; return { coins: x.coins, diamonds: 0, next_bonus_at: new Date(x.at + 36e6).toISOString(), welcome, bonus }; },
     async coinLog() { return clog.filter(r => r.u === me().id).slice().reverse().map(r => ({ delta: r.d, reason: r.why, created_at: r.at })); },
     async coinsBoard() { return Object.entries(wal).sort((a, b) => b[1].coins - a[1].coins).map(([u, w]) => ({ name: (users.find(x => x.id === u)?.full_name || 'Member').split(' ')[0], coins: w.coins, is_me: u === me().id })); },
     async unsettled() { return []; },
@@ -554,7 +554,7 @@ function renderDash() {
   if (!S.tab || !tabs.some(t => t[0] === S.tab)) S.tab = 'home';
   const firstUser = tabs.findIndex(t => t[0] === 'predict');
   app.innerHTML = `<header class="top"><a class="logo" href="${esc(CFG.siteUrl)}" title="Back to LCL site"><img src="${LOGO}" alt=""><b>LCL <em>Account</em></b></a>
-    <button type="button" class="coinchip" ${S.wallet ? '' : 'hidden'} data-act="tab" data-v="fantasy" title="Your gold coins">🪙 <b data-coins>${S.wallet ? S.wallet.coins : '–'}</b></button><div class="who"><span class="chip ${p.role}">${esc(roleName(p.role))}${p.team ? ' · ' + esc(p.team) : ''}</span><span class="nm">${esc(p.full_name)}</span>${avatar(S.photo, p.full_name)}</div>
+    <button type="button" class="coinchip" ${S.wallet ? '' : 'hidden'} data-act="tab" data-v="fantasy" title="Your gold coins and diamonds">🪙 <b data-coins>${S.wallet ? S.wallet.coins : '–'}</b><i class="cc-sep"></i>💎 <b data-dia>${S.wallet ? S.wallet.diamonds || 0 : 0}</b></button><div class="who"><span class="chip ${p.role}">${esc(roleName(p.role))}${p.team ? ' · ' + esc(p.team) : ''}</span><span class="nm">${esc(p.full_name)}</span>${avatar(S.photo, p.full_name)}</div>
     <button class="btn sm" data-act="logout" title="Sign out">Sign out</button></header>
     <nav class="tabs" role="tablist">${tabs.map((t, i) => `${i === firstUser && i ? '<span class="sep"></span>' : ''}<button role="tab" data-act="tab" data-v="${t[0]}" class="${t[0] === S.tab ? 'on' : ''}" aria-selected="${t[0] === S.tab}">${t[1]}</button>`).join('')}</nav>
     <main id="view"></main>`;
@@ -1054,8 +1054,8 @@ function drawFX() {
 // ---- gold coins (virtual, free, no cash value): 10 on first sign-in, +1 every 10 hours, Gold challenges cost 1, winners get 2
 async function refreshWallet(announce) {
   let w = null; try { w = await api.wallet(); } catch (_) { return null; }
-  if (!w) return null; S.wallet = w; $$('[data-coins]').forEach(e => { e.textContent = w.coins; }); $$('.coinchip').forEach(e => { e.hidden = false; });
-  if (announce !== false) { if (w.welcome) toast('🎁 Welcome! You got 10 free gold coins for Gold challenges', 'ok'); else if (w.bonus) toast(`🪙 +${w.bonus} gold coin login bonus · you have ${w.coins}`, 'ok'); }
+  if (!w) return null; S.wallet = w; $$('[data-coins]').forEach(e => { e.textContent = w.coins; }); $$('[data-dia]').forEach(e => { e.textContent = w.diamonds || 0; }); $$('.coinchip').forEach(e => { e.hidden = false; });
+  if (announce !== false) { if (w.welcome) toast('🎁 Welcome! You got 10 free gold coins for fantasy contests', 'ok'); else if (w.bonus) toast(`🪙 +${w.bonus} gold coin login bonus · you have ${w.coins}`, 'ok'); }
   return w;
 }
 const untilTxt = iso => { const ms = Date.parse(iso) - Date.now(); if (!(ms > 0)) return 'now'; const t = Math.ceil(ms / 6e4), h = Math.floor(t / 60), m = t % 60; return h ? `${h}h ${m}m` : `${m} min`; };
@@ -1067,39 +1067,43 @@ async function settleGold() {
     const pts = { ...r.points }; Object.entries(AL).forEach(([old, nw]) => { if (pts[old] == null && !ix.player[old] && pts[nw] != null) pts[old] = pts[nw]; });
     n += +(await api.settle(id, pts).catch(e => { toast(e.message, 'err'); return 0; })) || 0;
   }
-  if (n) { toast(`🪙 ${n} Gold challenge${n === 1 ? '' : 's'} settled · winners paid`, 'ok'); refreshWallet(false); }
+  if (n) { toast(`🪙 ${n} contest${n === 1 ? '' : 's'} settled · winners paid`, 'ok'); refreshWallet(false); }
   return n;
 }
-const REASON = { welcome: '🎁 Welcome coins', bonus: '⏰ Login bonus', challenge: '⚔️ Gold challenge entry', refund: '↩️ Refund · nobody joined', win: '🏆 Challenge won' };
-// ---- contests: 💎 Diamond (free: overall + 3/5/10-player battles) and 🪙 Gold (private challenges, 1 coin)
+const GOLD_FROM = Date.parse('2026-12-06T00:00:00+05:30');
+const feeFor = m => m && Date.parse(m.starts_at) >= GOLD_FROM ? 1 : 0;
+const REASON = { contest: '⚔️ Gold contest entry', welcome: '🎁 Welcome coins', bonus: '⏰ Login bonus', challenge: '🤝 Challenge entry', refund: '↩️ Refund · nobody joined', win: '🏆 Challenge won' };
+// ---- contests: 🪙 Gold (3/5/10 battles + private challenges; 1 coin from 6 Dec, winner 2) and 💎 Diamond (admin-hosted, later)
 const C_NAMES = { 3: '⚔️ 3-player battle', 5: '🔥 5-player battle', 10: '🏟️ 10-player league' };
 async function drawContests() {
   const el = $('#fxct'); if (!el || !FX) return;
   const mid = FX.mid, saved = !!FX.saved;
   let st = [], mine = [], w = null, lg = []; try { [st, mine, w, lg] = await Promise.all([api.contestStatus(mid), api.myContests(), refreshWallet(), api.coinLog().catch(() => [])]); } catch (e) { el.innerHTML = /function|schema cache|does not exist/i.test(e.message) ? '<section class="sec glass"><h3>Contests</h3><p class="faint">3, 5 and 10-player contests open soon.</p></section>' : `<p class="faint small">${esc(e.message)}</p>`; return; }
   if (!$('#fxct') || FX.mid !== mid) return;
-  const gold = !!w, coins = w ? w.coins : 0;
-  const m = G.ms.find(x => x.match_id === mid) || {};
+  const gold = !!w, coins = w ? w.coins : 0, dia = w ? w.diamonds || 0 : 0;
+  const m = G.ms.find(x => x.match_id === mid) || {}, mfee = gold ? feeFor(m) : 0;
+  const tag = f => f ? '🪙 1' : 'Free';
   const priv = {}; mine.filter(r => r.match_id === mid && r.is_private).forEach(r => { (priv[r.contest_id] = priv[r.contest_id] || { code: r.code, size: r.size, fee: r.fee || 0, members: r.members, names: [] }).names.push(r.name + (r.is_me ? ' (you)' : '')); });
-  const card = r => { const left = r.size - r.filled;
-    return `<div class="ct${r.joined ? ' on' : ''}"><div class="ct-h"><b>${C_NAMES[r.size]}</b><span>${r.size} spots · free</span></div>
+  const card = r => { const left = r.size - r.filled, f = gold ? +(r.fee ?? mfee) || 0 : 0;
+    return `<div class="ct goldc${r.joined ? ' on' : ''}"><div class="ct-h"><b>${C_NAMES[r.size]}</b><span>${r.size} spots · ${tag(f)}${gold ? ' · 🏆 2' : ''}</span></div>
       <div class="ct-bar"><i style="width:${r.size ? Math.round(r.filled / r.size * 100) : 0}%"></i></div>
       <div class="ct-f"><span class="${left <= 1 && r.filled ? 'hot' : ''}">${r.joined ? `Joined · ${r.filled}/${r.size} in your contest` : r.filled ? `${left} spot${left === 1 ? '' : 's'} left` : 'Be the first to join'}</span>
-      ${r.joined ? '<span class="ct-ok">✓ In</span>' : `<button type="button" class="btn sm gold" data-act="ctjoin" data-v="${r.size}" ${saved ? '' : 'disabled'}>Join</button>`}</div></div>`; };
-  const fee = gold ? ' · 🪙1' : '';
+      ${r.joined ? '<span class="ct-ok">✓ In</span>' : `<button type="button" class="btn sm gold" data-act="ctjoin" data-v="${r.size}" ${saved && coins >= f ? '' : 'disabled'}>Join · ${tag(f)}</button>`}</div></div>`; };
   el.innerHTML = `<section class="sec glass ctw">
-    ${gold ? `<div class="wal"><div class="wal-c">🪙 <b data-coins>${coins}</b><small>gold coin${coins === 1 ? '' : 's'}</small></div><div class="wal-t"><b>Next free coin in ${untilTxt(w.next_bonus_at)}</b><span>1 free coin every 10 hours when you open your account</span></div>
+    ${gold ? `<div class="wal"><div class="wal-c">🪙 <b data-coins>${coins}</b><small>gold</small><span class="wal-d">💎 <b data-dia>${dia}</b><small>diamonds</small></span></div><div class="wal-t"><b>Next free gold coin in ${untilTxt(w.next_bonus_at)}</b><span>1 free coin every 10 hours when you open your account</span></div>
       ${lg.length ? `<details class="wal-h"><summary>History</summary><div class="list">${lg.slice(0, 12).map(r => `<div class="kvl"><span>${REASON[r.reason] || esc(r.reason)}${r.code ? ` <span class="faint small">${esc(r.code)}</span>` : ''}</span><span class="${r.delta > 0 ? 'up' : 'dn'}">${r.delta > 0 ? '+' : ''}${r.delta}</span></div>`).join('')}</div></details>` : ''}</div>` : ''}
-    <h3 class="tier dia">💎 Diamond contests <span>free</span></h3><p>${saved ? 'Join as many as you like — your same team plays in all of them.' : '<b>Save your team first</b>, then join contests.'}</p>
-    <div class="ct on all"><div class="ct-h"><b>🌍 Overall leaderboard</b><span>Everyone</span></div><div class="ct-f"><span>Every saved team is in automatically</span><span class="ct-ok">✓ In</span></div></div>
+    <h3 class="tier gld">🪙 Gold contests <span>${gold ? (mfee ? '1 coin entry · winner gets 2' : 'free for this match · winner gets 2') : 'for fun'}</span></h3>
+    <p>${saved ? `Join as many as you like — your same team plays in all of them.${gold && !mfee ? ' <b>Free today</b> — from 6 Dec each entry costs 1 gold coin.' : ''}` : '<b>Save your team first</b>, then join contests.'}</p>
+    <div class="ct on all"><div class="ct-h"><b>🌍 Overall leaderboard</b><span>Everyone · free</span></div><div class="ct-f"><span>Every saved team is in automatically</span><span class="ct-ok">✓ In</span></div></div>
     <div class="ct-g">${st.map(card).join('')}</div>
-    <h3 class="tier gld" style="margin-top:18px">🪙 Gold challenges <span>${gold ? '1 coin to enter · winner gets 2' : 'private'}</span></h3><p>Make a private challenge and send the code to friends. Only people with the code can join.${gold ? ' If nobody joins, you get your coin back.' : ''}</p>
-    ${Object.values(priv).map(c => `<div class="ct on goldc"><div class="ct-h"><b>🤝 Code ${esc(c.code)}</b><span>${c.members}/${c.size} joined${c.fee ? ` · 🏆 ${2} coins` : ''}</span></div><div class="ct-f"><span class="small">${esc(c.names.join(', '))}</span>
-      <a class="btn sm" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`⚔️ I challenge you in LCL fantasy! ${tcode(m.team_a)} v ${tcode(m.team_b)}\nJoin my ${c.size}-player Gold challenge with code *${c.code}*${c.fee ? ` (1 gold coin, winner gets 2 🪙)` : ''} before the match starts 🔥\nNew here? You get 10 free gold coins when you sign up.\n\n👉 ${location.origin}/account#join=${c.code}`)}">📲 Send code</a></div></div>`).join('')}
-    <div class="ct-new">${[2, 3, 5, 10].map(n => `<button type="button" class="btn sm ${gold ? 'gold' : ''}" data-act="ctnew" data-v="${n}" ${saved && (!gold || coins > 0) ? '' : 'disabled'}>+ ${n}-player challenge${fee}</button>`).join('')}</div>
-    ${gold && saved && !coins ? `<p class="faint small" style="margin-top:8px">No coins left. Your next free coin comes in ${untilTxt(w.next_bonus_at)}.</p>` : ''}
-    <div class="search" style="margin-top:12px"><input class="inp" name="ctcode" maxlength="8" placeholder="Have a code? e.g. 7KD3QX" style="text-transform:uppercase"><button type="button" class="btn blue" data-act="ctcode">Join${fee}</button></div>
-    ${gold ? '<p class="faint small" style="margin-top:10px">Gold coins are free and just for fun: they can’t be bought, sold or exchanged for money.</p>' : ''}</section>`;
+    <h3 style="margin-top:18px">🤝 Challenge your friends</h3><p>Make a private contest and send the code. Only people with the code can join.${gold && mfee ? ' If nobody joins, you get your coin back.' : ''}</p>
+    ${Object.values(priv).map(c => `<div class="ct on goldc"><div class="ct-h"><b>Code ${esc(c.code)}</b><span>${c.members}/${c.size} joined${gold ? ' · 🏆 2 coins' : ''}</span></div><div class="ct-f"><span class="small">${esc(c.names.join(', '))}</span>
+      <a class="btn sm" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`⚔️ I challenge you in LCL fantasy! ${tcode(m.team_a)} v ${tcode(m.team_b)}\nJoin my ${c.size}-player challenge with code *${c.code}*${c.fee ? ' (1 gold coin, winner gets 2 🪙)' : gold ? ' (free today, winner gets 2 🪙)' : ''} before the match starts 🔥\nNew here? You get 10 free gold coins when you sign up.\n\n👉 ${location.origin}/account#join=${c.code}`)}">📲 Send code</a></div></div>`).join('')}
+    <div class="ct-new">${[2, 3, 5, 10].map(n => `<button type="button" class="btn sm${gold ? ' gold' : ''}" data-act="ctnew" data-v="${n}" ${saved && coins >= mfee ? '' : 'disabled'}>+ ${n}-player challenge${gold ? ' · ' + tag(mfee) : ''}</button>`).join('')}</div>
+    ${gold && saved && coins < mfee ? `<p class="faint small" style="margin-top:8px">No gold coins left. Your next free coin comes in ${untilTxt(w.next_bonus_at)}.</p>` : ''}
+    <div class="search" style="margin-top:12px"><input class="inp" name="ctcode" maxlength="8" placeholder="Have a code? e.g. 7KD3QX" style="text-transform:uppercase"><button type="button" class="btn blue" data-act="ctcode">Join</button></div>
+    ${gold ? `<h3 class="tier dia" style="margin-top:20px">💎 Diamond contests <span>coming soon</span></h3><div class="ct dia-soon"><div class="ct-h"><b>Private contests hosted by the LCL admin</b><span>💎 ${dia}</span></div><div class="ct-f"><span class="small">Diamond contests will open later. Everyone starts with 0 diamonds.</span></div></div>
+    <p class="faint small" style="margin-top:10px">Gold coins and diamonds are free and just for fun: they can’t be bought, sold or exchanged for money.</p>` : ''}</section>`;
 }
 async function joinByCode(code) {
   code = String(code || '').trim().toUpperCase(); if (!code) return;
@@ -1116,8 +1120,8 @@ function contestResults(m) {
   const groups = {}; mine.forEach(r => { (groups[r.contest_id] = groups[r.contest_id] || { size: r.size, code: r.code, fee: r.fee || 0, settled: r.settled, members: r.members, rows: [] }).rows.push(r); });
   return `<div class="ctr">${Object.values(groups).map(g => { const rows = g.rows.map(r => ({ ...r, pts: res && byWho[r.who] ? fantasyPoints(byWho[r.who], res).total : null })).sort((a, b) => (b.pts ?? -1) - (a.pts ?? -1));
     const me = rows.findIndex(r => r.is_me), top = res && rows.length ? rows[0].pts : null, won = res && rows[me] && rows[me].pts === top;
-    const pay = !g.fee ? '' : g.members < 2 ? (g.settled ? '<div class="ct-pay">↩️ Nobody joined · your coin was refunded</div>' : '') : !res ? '<div class="ct-pay">🪙 Winner gets 2 gold coins</div>' : won ? `<div class="ct-pay win">🏆 You won 2 gold coins${g.settled ? '' : ' · paid shortly'}</div>` : '<div class="ct-pay">Better luck next match 🍀</div>';
-    return `<div class="ct on${g.fee ? ' goldc' : ''}"><div class="ct-h"><b>${g.code ? (g.fee ? '🪙 Gold challenge ' : '🤝 Challenge ') + esc(g.code) : '💎 ' + C_NAMES[g.size]}</b><span>${res ? `You: #${me + 1} of ${rows.length}` : 'Points after the scorecard'}</span></div>${pay}
+    const pay = !S.wallet ? '' : g.members < 2 ? (g.settled && g.fee ? '<div class="ct-pay">↩️ Nobody joined · your coin was refunded</div>' : '') : !res ? '<div class="ct-pay">🪙 Winner gets 2 gold coins</div>' : won ? `<div class="ct-pay win">🏆 You won 2 gold coins${g.settled ? '' : ' · paid shortly'}</div>` : '<div class="ct-pay">Better luck next match 🍀</div>';
+    return `<div class="ct on${g.fee ? ' goldc' : ''}"><div class="ct-h"><b>${g.code ? '🤝 Challenge ' + esc(g.code) : '🪙 ' + C_NAMES[g.size]}</b><span>${res ? `You: #${me + 1} of ${rows.length}` : 'Points after the scorecard'}</span></div>${pay}
       <div class="list">${rows.map((r, i) => `<div class="kvl"><span>${res ? `${i + 1}. ` : ''}${esc(r.name)}${r.is_me ? ' <span class="chip">You</span>' : ''}</span><span>${r.pts == null ? '—' : r.pts}</span></div>`).join('')}</div></div>`; }).join('')}</div>`;
 }
 
@@ -1178,8 +1182,8 @@ async function gamesClick(act, el, v) {
     else FX.players.push(v);
     drawFX(); return true;
   }
-  if (act === 'ctjoin') { busy(el, true); try { await api.joinContest(FX.mid, +v); toast(`You joined a ${v}-player contest ✓`, 'ok'); } catch (e) { toast(e.message, 'err'); } $('#fxct').innerHTML = ''; drawContests(); return true; }
-  if (act === 'ctnew') { busy(el, true); try { const code = await api.createChallenge(FX.mid, +v); toast(`Gold challenge created: code ${code}. Send it to your friends!`, 'ok'); } catch (e) { toast(e.message, 'err'); } $('#fxct').innerHTML = ''; drawContests(); return true; }
+  if (act === 'ctjoin') { busy(el, true); try { await api.joinContest(FX.mid, +v); toast(`You joined a ${v}-player contest ✓`, 'ok'); refreshWallet(false); } catch (e) { toast(e.message, 'err'); } $('#fxct').innerHTML = ''; drawContests(); return true; }
+  if (act === 'ctnew') { busy(el, true); try { const code = await api.createChallenge(FX.mid, +v); toast(`Challenge created: code ${code}. Send it to your friends!`, 'ok'); refreshWallet(false); } catch (e) { toast(e.message, 'err'); } $('#fxct').innerHTML = ''; drawContests(); return true; }
   if (act === 'ctcode') { const i = $('[name=ctcode]'); busy(el, true); await joinByCode(i && i.value); return true; }
   if (act === 'fxopen') { S.cache.fxMid = v; S.cache.fxView = 'build'; S.tab = 'fantasy'; window.scrollTo({ top: 0, behavior: 'smooth' }); showTab(); return true; }
   if (act === 'fxlist') { S.cache.fxView = 'list'; window.scrollTo({ top: 0, behavior: 'smooth' }); showTab(); return true; }

@@ -258,3 +258,8 @@ body{background:var(--bg)}
 .ct-pay.win{font-weight:800;font-size:15px}
 @media (max-width:560px){.coinchip{padding:5px 9px;margin-right:4px}.wal{grid-template-columns:1fr}}
 .ct-new{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}.ct-new .btn{justify-content:center;width:100%}
+.coinchip .cc-sep{width:1px;height:14px;background:rgba(255,255,255,.25);margin:0 4px}
+.coinchip b[data-dia]{color:#8fd3ff}
+.wal-d{display:inline-flex;align-items:baseline;gap:4px;margin-left:14px;font-size:20px}
+.wal-d b{font-size:24px;color:#8fd3ff;line-height:1}
+.ct.dia-soon{border:1px dashed rgba(120,200,255,.45)!important;background:rgba(120,200,255,.06)}

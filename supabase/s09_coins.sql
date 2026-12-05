@@ -1,13 +1,14 @@
 -- LCL S09 Gold coins (virtual, free, no cash value, cannot be bought or cashed out).
 --  * 10 gold coins on first sign-in, +1 login bonus every 10 hours.
---  * Diamond contests (overall + 3/5/10-player battles) stay free.
---  * Gold challenges (private, by code) cost 1 coin to create or join; each winner gets 2 coins.
---  * A challenge nobody else joined is refunded. Safe to run again.
+--  * Gold contests: 3/5/10-player battles and private challenges cost 1 gold coin (matches from 6 Dec 2026 IST; earlier matches free).
+--  * Each contest winner (ties too) gets 2 gold coins. A paid contest nobody else joined is refunded.
+--  * Diamonds: separate balance, 0 for everyone, for admin-hosted contests later. Safe to run again.
 
 create table if not exists public.lcl_wallets (
   user_id       uuid primary key references public.profiles(id) on delete cascade,
   coins         int  not null default 0 check (coins >= 0),
   last_bonus_at timestamptz,
+  diamonds      int  not null default 0,
   created_at    timestamptz not null default now()
 );
 create table if not exists public.lcl_coin_log (
@@ -28,6 +29,13 @@ create policy cl_admin on public.lcl_coin_log for select to authenticated using 
 
 alter table public.fantasy_contests add column if not exists fee int not null default 0;
 alter table public.fantasy_contests add column if not exists settled_at timestamptz;
+alter table public.lcl_wallets add column if not exists diamonds int not null default 0;
+
+-- entry fee in gold coins for a match: free for matches before 6 Dec 2026 (IST), 1 coin from then on
+create or replace function public.fc_fee(m text) returns int
+language sql stable security definer set search_path = public as $$
+  select case when starts_at >= timestamptz '2026-12-06 00:00:00+05:30' then 1 else 0 end from public.prediction_matches where match_id = m;
+$$;
 
 -- internal: move coins (raises if not enough)
 create or replace function public.coin_move(u uuid, d int, why text, c bigint) returns int
@@ -43,8 +51,9 @@ end $$;
 revoke all on function public.coin_move(uuid, int, text, bigint) from public, anon, authenticated;
 
 -- My wallet. First call gives the 10-coin welcome; later calls add 1 coin if 10 hours have passed since the last bonus.
+drop function if exists public.my_wallet();
 create or replace function public.my_wallet()
-returns table (coins int, next_bonus_at timestamptz, welcome boolean, bonus int)
+returns table (coins int, next_bonus_at timestamptz, welcome boolean, bonus int, diamonds int)
 language plpgsql security definer set search_path = public as $$
 declare w public.lcl_wallets; is_new boolean := false; b int := 0;
 begin
@@ -58,7 +67,7 @@ begin
     update public.lcl_wallets set last_bonus_at = now() where user_id = auth.uid();
     perform public.coin_move(auth.uid(), 1, 'bonus', null); b := 1;
   end if;
-  return query select x.coins, x.last_bonus_at + interval '10 hours', is_new, b from public.lcl_wallets x where x.user_id = auth.uid();
+  return query select x.coins, x.last_bonus_at + interval '10 hours', is_new, b, x.diamonds from public.lcl_wallets x where x.user_id = auth.uid();
 end $$;
 
 -- My last 30 coin moves
@@ -83,7 +92,7 @@ $$;
 -- Gold challenge: costs 1 coin to create
 create or replace function public.create_challenge(p_match text, p_size int) returns text
 language plpgsql security definer set search_path = public as $$
-declare c bigint; k text;
+declare c bigint; k text; fee int := coalesce(public.fc_fee(p_match), 1);
 begin
   if p_size not in (2, 3, 5, 10) then raise exception 'Choose 2, 3, 5 or 10 players.'; end if;
   if not public.fc_can_enter(p_match) then raise exception 'Save your team first. Contests close when the match starts.'; end if;
@@ -92,11 +101,50 @@ begin
     k := upper(substr(translate(md5(random()::text || clock_timestamp()::text), '01', 'XY'), 1, 6));
     exit when length(k) = 6 and not exists (select 1 from public.fantasy_contests where code = k);
   end loop;
-  insert into public.fantasy_contests (match_id, size, code, created_by, fee) values (p_match, p_size, k, auth.uid(), 1) returning id into c;
-  perform public.coin_move(auth.uid(), -1, 'challenge', c);
+  insert into public.fantasy_contests (match_id, size, code, created_by, fee) values (p_match, p_size, k, auth.uid(), fee) returning id into c;
+  if fee > 0 then perform public.coin_move(auth.uid(), -fee, 'challenge', c); end if;
   insert into public.fantasy_contest_entries (contest_id, user_id) values (c, auth.uid());
   return k;
 end $$;
+
+-- Quick join a 3/5/10-player Gold battle (1 coin from 6 Dec; free before)
+create or replace function public.join_contest(p_match text, p_size int) returns bigint
+language plpgsql security definer set search_path = public as $$
+declare c bigint; fee int;
+begin
+  if p_size not in (3, 5, 10) then raise exception 'Choose a 3, 5 or 10 player contest.'; end if;
+  if not public.fc_can_enter(p_match) then raise exception 'Save your team first. Contests close when the match starts.'; end if;
+  perform pg_advisory_xact_lock(hashtext(p_match || ':' || p_size));
+  if exists (select 1 from public.fantasy_contest_entries e join public.fantasy_contests f on f.id = e.contest_id
+    where f.match_id = p_match and f.size = p_size and f.code is null and e.user_id = auth.uid()) then raise exception 'You are already in a % player contest for this match.', p_size; end if;
+  select f.id, f.fee into c, fee from public.fantasy_contests f
+    where f.match_id = p_match and f.size = p_size and f.code is null
+      and (select count(*) from public.fantasy_contest_entries e where e.contest_id = f.id) < f.size
+    order by f.id limit 1;
+  if c is null then fee := coalesce(public.fc_fee(p_match), 1);
+    insert into public.fantasy_contests (match_id, size, created_by, fee) values (p_match, p_size, auth.uid(), fee) returning id into c; end if;
+  if fee > 0 then perform public.coin_move(auth.uid(), -fee, 'contest', c); end if;
+  insert into public.fantasy_contest_entries (contest_id, user_id) values (c, auth.uid());
+  return c;
+end $$;
+
+-- contest cards now also say the entry fee
+drop function if exists public.contest_status(text);
+create or replace function public.contest_status(p_match text)
+returns table (size int, joined boolean, contest_id bigint, filled int, contests int, fee int)
+language sql stable security definer set search_path = public as $$
+  with mine as (select f.size, f.id from public.fantasy_contests f join public.fantasy_contest_entries e on e.contest_id = f.id
+                where f.match_id = p_match and f.code is null and e.user_id = auth.uid()),
+       cnt as (select f.id, f.size, f.fee, (select count(*)::int from public.fantasy_contest_entries e where e.contest_id = f.id) n
+               from public.fantasy_contests f where f.match_id = p_match and f.code is null)
+  select s, exists (select 1 from mine where mine.size = s),
+         coalesce((select id from mine where mine.size = s), (select id from cnt where cnt.size = s and n < s order by id limit 1)),
+         coalesce((select n from cnt where cnt.id = (select id from mine where mine.size = s)), (select n from cnt where cnt.size = s and n < s order by id limit 1), 0),
+         (select count(*)::int from cnt where cnt.size = s),
+         coalesce((select fee from cnt where cnt.size = s and n < s order by id limit 1), public.fc_fee(p_match), 1)
+  from unnest(array[3, 5, 10]) s
+  where auth.uid() is not null;
+$$;
 
 -- Join a Gold challenge with its code: costs 1 coin
 create or replace function public.join_challenge(p_code text) returns text
@@ -143,10 +191,10 @@ $$;
 create or replace function public.unsettled_matches() returns setof text
 language sql stable security definer set search_path = public as $$
   select distinct f.match_id from public.fantasy_contests f join public.prediction_matches m on m.match_id = f.match_id
-  where public.is_admin() and f.fee > 0 and f.settled_at is null and now() >= m.starts_at;
+  where public.is_admin() and f.settled_at is null and now() >= m.starts_at;
 $$;
 
--- Admin: pay out a match's Gold challenges. p_points = {"player_id": base points, ...} from the website scorecard.
+-- Admin: pay out a match's contests (battles and challenges). p_points = {"player_id": base points, ...} from the website scorecard.
 -- Captain 2x, vice-captain 1.5x (same as the website). Every top scorer (ties too) gets 2 coins.
 -- A challenge with only its creator is refunded. Runs once per challenge.
 create or replace function public.settle_contests(p_match text, p_points jsonb) returns int
@@ -154,11 +202,11 @@ language plpgsql security definer set search_path = public as $$
 declare f public.fantasy_contests; n int := 0; r record;
 begin
   if not public.is_admin() then raise exception 'Admins only.'; end if;
-  for f in select * from public.fantasy_contests where match_id = p_match and fee > 0 and settled_at is null for update loop
+  for f in select * from public.fantasy_contests where match_id = p_match and settled_at is null for update loop
     if (select count(*) from public.fantasy_contest_entries where contest_id = f.id) < 2 then
-      for r in select user_id from public.fantasy_contest_entries where contest_id = f.id loop
+      if f.fee > 0 then for r in select user_id from public.fantasy_contest_entries where contest_id = f.id loop
         perform public.coin_move(r.user_id, f.fee, 'refund', f.id);
-      end loop;
+      end loop; end if;
     else
       for r in with sc as (
           select e.user_id, coalesce((select sum(round(coalesce((p_points ->> pl)::numeric, 0) *
@@ -175,5 +223,5 @@ begin
   return n;
 end $$;
 
-grant execute on function public.my_wallet(), public.my_coin_log(), public.coins_board(), public.create_challenge(text, int),
+grant execute on function public.join_contest(text, int), public.contest_status(text), public.my_wallet(), public.my_coin_log(), public.coins_board(), public.create_challenge(text, int),
   public.join_challenge(text), public.challenge_info(text), public.my_contests(), public.unsettled_matches(), public.settle_contests(text, jsonb) to authenticated;
