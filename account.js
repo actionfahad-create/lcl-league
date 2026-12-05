@@ -1162,7 +1162,7 @@ function fxMissing() {
   out.push('Tap <b>Save team</b> at the top');
   return out;
 }
-const PRIZE = { 3: 2, 5: 3, 10: 5, 100: 5 }, MIN_PLAYERS = 3;
+const PRIZE = { 3: 2, 5: 3, 10: 5, 100: 2 }, MIN_PLAYERS = 3;
 const C_NAMES = { 3: '⚔️ 3-player battle', 5: '🔥 5-player battle', 10: '🏟️ 10-player league', 100: '👑 LCL Battle' };
 async function drawContests() {
   const el = $('#fxct'); if (!el || !FX) return;
@@ -1192,7 +1192,7 @@ async function drawContests() {
       ${mine.map(c => `<div class="ct-mine"><div class="ct-mh"><b>#${c.no}</b><span class="${c.members >= r.size ? 'full' : ''}">${c.members >= r.size ? `Full · ${c.members}/${r.size} ✓` : `${c.members}/${r.size} · ${c.members >= MIN_PLAYERS ? 'on' : `needs ${MIN_PLAYERS - c.members} more to play`}`}</span></div><div class="ct-ms">${who(c.id)}</div></div>`).join('')}</div>`; };
   const lcl = (pubMine[100] || [])[0];
   const lclCard = `<div class="ct lclb${lcl ? ' on' : ''}"><div class="ct-h"><b>👑 LCL Battle</b><span>Free${gold ? ` · 🏆 ${PRIZE[100]} coins` : ''}</span></div>
-    <div class="ct-f"><span>${lcl ? `You’re in · ${lcl.members} fan${lcl.members === 1 ? '' : 's'} so far` : 'Join any battle or challenge below and you’re in automatically'}</span>${lcl ? '<span class="ct-ok">✓ In</span>' : ''}</div>
+    <div class="ct-f"><span>${lcl ? `You’re in · ${lcl.members} fan${lcl.members === 1 ? '' : 's'} so far` : 'Join any one contest below (a 3, 5 or 10-player battle or a challenge) and you’re in automatically — free'}</span>${lcl ? '<span class="ct-ok">✓ In</span>' : ''}</div>
     ${lcl ? `<div class="ct-ms">${who(lcl.id)}</div>` : ''}</div>`;
   const miss = saved ? [] : fxMissing();
   const warn = saved ? '' : `<div class="ct-need" role="alert"><b>⚠️ You can’t join contests yet — your team isn’t saved.</b><ol>${miss.map(x => `<li>${x}</li>`).join('')}</ol><button type="button" class="btn sm" data-act="ctneed">Show me</button></div>`;

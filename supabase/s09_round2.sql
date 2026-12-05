@@ -1,7 +1,7 @@
 -- LCL contests round 2. Safe to run again.
 --  1. Battles fill one at a time: the next 3/5/10-player contest only opens when the current one is full.
 --  2. LCL Battle: everyone who joins any battle or challenge for a match is automatically in that match's
---     free LCL Battle (winner gets 5 gold coins). Today's entries are added too.
+--     free LCL Battle (winner gets 2 gold coins). Today's entries are added too.
 --  3. Contest results for everyone: all contests of matches that have started, with teams, for the results page.
 --  4. Celebration gifts: on an LCL member's birthday or wedding anniversary, every fan who signs in that day (India date)
 --     gets a random 2-7 gold coin gift from LCL with a celebration message. Admins can also gift 1-7 coins by hand.
@@ -67,7 +67,7 @@ alter table public.fantasy_contests add constraint fc_size check (size in (2, 3,
 create unique index if not exists fantasy_contests_lcl on public.fantasy_contests(match_id) where size = 100;
 
 create or replace function public.fc_prize(sz int) returns int language sql immutable as $$
-  select case sz when 3 then 2 when 5 then 3 when 10 then 5 when 100 then 5 else 0 end;
+  select case sz when 3 then 2 when 5 then 3 when 10 then 5 when 100 then 2 else 0 end;
 $$;
 
 create or replace function public.fc_lcl_join() returns trigger
