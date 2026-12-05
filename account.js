@@ -246,6 +246,7 @@ async function liveApi() {
     async wallet() { return (ok(await sb.rpc('my_wallet')) || [])[0] || null; },
     async claimBonus() { return (ok(await sb.rpc('claim_bonus')) || [])[0] || null; },
     async contestBoard() { return ok(await sb.rpc('contest_board')) || []; },
+    async leaveContest(id) { return ok(await sb.rpc('leave_contest', { p_contest: id })); },
     async myGifts() { return ok(await sb.rpc('my_gifts')) || []; },
     async celebrate() { return ok(await sb.rpc('celebrate_today')) || 0; },
     async giftsSeen(ids) { ok(await sb.rpc('gifts_seen', { p_ids: ids })); },
@@ -385,6 +386,7 @@ function demoApi() {
     async createChallenge(mid, size) { await wait(); need(gf.some(r => r.user_id === me().id && r.match_id === mid)); const code = Math.random().toString(36).slice(2, 8).toUpperCase(); const fe = feeFor(matches.find(x => x.match_id === mid)); if (fe) coin(me().id, -fe, 'challenge'); ct.push({ id: ct.length + 1, match_id: mid, size, code, fee: fe, users: [me().id], by: me().id }); return code; },
     async wallet() { const w = wal[me().id]; let welcome = false, bonus = 0; if (!w) { wal[me().id] = { coins: 0, at: Date.now() }; coin(me().id, 10, 'welcome'); welcome = true; } const x = wal[me().id]; return { coins: x.coins, diamonds: 0, next_bonus_at: new Date(x.at + 36e6).toISOString(), welcome, bonus }; },
     async contestBoard() { return []; },
+    async leaveContest(id) { const c = ct.find(x => x.id === +id); if (!c || c.users.length >= c.size) throw new Error('This contest is full, so you can’t leave it.'); c.users = c.users.filter(u => u !== me().id); if (c.fee) coin(me().id, c.fee, 'refund'); if (!c.users.length) ct.splice(ct.indexOf(c), 1); if (!ct.some(x => x.match_id === c.match_id && x.size !== 100 && x.users.includes(me().id))) { const L = ct.find(x => x.match_id === c.match_id && x.size === 100); if (L) L.users = L.users.filter(u => u !== me().id); } return c.fee || 0; },
     async myGifts() { return gifts.filter(g => g.u === me().id && !g.seen); },
     async celebrate() { const cel = await celebrationsToday(), d = new Date(Date.now() + 5.5 * 36e5).toISOString().slice(0, 10); if (!cel.length || gifts.some(g => g.u === me().id && g.day === d)) return 0; const n = 2 + Math.floor(Math.random() * 6), b = cel.filter(c => c.t === 'bday').map(c => c.n).join(' & '); coin(me().id, n, 'birthday'); gifts.push({ id: gifts.length + 1, u: me().id, day: d, coins: n, kind: 'birthday', message: `🎂 Today is ${b}'s birthday! Happy Birthday ${b}! 🎉 The whole LCL family is celebrating, and here is a gift for you to join the party. 🏏` }); return n; },
     async giftsSeen(ids) { gifts.forEach(g => { if (ids.includes(g.id)) g.seen = 1; }); },
@@ -1174,7 +1176,7 @@ async function drawContests() {
   const tag = f => f ? '🪙 1' : 'Free';
   const memb = {}; mine.filter(r => r.match_id === mid).forEach(r => { (memb[r.contest_id] = memb[r.contest_id] || []).push(r); });
   const who = id => (memb[id] || []).map(r => `<span class="ct-m${r.is_me ? ' me' : ''}">${esc(r.name)}${r.is_me ? ' (you)' : ''}</span>`).join('');
-  const priv = {}; mine.filter(r => r.match_id === mid && r.is_private).forEach(r => { (priv[r.contest_id] = priv[r.contest_id] || { code: r.code, size: r.size, fee: r.fee || 0, members: r.members, names: [] }).names.push(r.name + (r.is_me ? ' (you)' : '')); });
+  const priv = {}; mine.filter(r => r.match_id === mid && r.is_private).forEach(r => { (priv[r.contest_id] = priv[r.contest_id] || { id: r.contest_id, code: r.code, size: r.size, fee: r.fee || 0, members: r.members, names: [] }).names.push(r.name + (r.is_me ? ' (you)' : '')); });
   const MAX_MINE = 4, MAX_SETS = 10;
   const pubMine = {}; Object.entries(memb).forEach(([id, rows]) => { const r0 = rows[0]; if (!r0.is_private) (pubMine[r0.size] = pubMine[r0.size] || []).push({ id, no: r0.no, rows, members: r0.members }); });
   const card = r => { const f = gold ? +(r.fee ?? mfee) || 0 : 0, mine = (pubMine[r.size] || []).sort((x, y) => x.no - y.no), left = r.size - (r.open_filled || 0);
@@ -1189,7 +1191,7 @@ async function drawContests() {
       ${r.open_id ? `<div class="ct-bar"><i style="width:${Math.round((r.open_filled || 0) / r.size * 100)}%"></i></div>` : ''}
       <div class="ct-f"><span class="${r.open_id && left <= 1 ? 'hot' : ''}">${line}</span>${btn}</div>
       <div class="ct-sets"><span>${r.contests} of ${MAX_SETS} contests started</span><span>You: ${r.mine}/${MAX_MINE}</span></div>
-      ${mine.map(c => `<div class="ct-mine"><div class="ct-mh"><b>#${c.no}</b><span class="${c.members >= r.size ? 'full' : ''}">${c.members >= r.size ? `Full · ${c.members}/${r.size} ✓` : `${c.members}/${r.size} · ${c.members >= MIN_PLAYERS ? 'on' : `needs ${MIN_PLAYERS - c.members} more to play`}`}</span></div><div class="ct-ms">${who(c.id)}</div></div>`).join('')}</div>`; };
+      ${mine.map(c => `<div class="ct-mine"><div class="ct-mh"><b>#${c.no}</b><span class="${c.members >= r.size ? 'full' : ''}">${c.members >= r.size ? `Full · ${c.members}/${r.size} ✓` : `${c.members}/${r.size} · ${c.members >= MIN_PLAYERS ? 'on' : `needs ${MIN_PLAYERS - c.members} more to play`}`}</span></div><div class="ct-ms">${who(c.id)}</div>${c.members < r.size ? `<button type="button" class="ct-leave" data-act="ctleave" data-v="${c.id}" data-n="${esc(C_NAMES[r.size] + ' #' + c.no)}">Leave #${c.no}${c.rows[0].fee ? ' · coin back' : ''}</button>` : ''}</div>`).join('')}</div>`; };
   const lcl = (pubMine[100] || [])[0];
   const lclCard = `<div class="ct lclb${lcl ? ' on' : ''}"><div class="ct-h"><b>👑 LCL Battle</b><span>Free${gold ? ` · 🏆 ${PRIZE[100]} coins` : ''}</span></div>
     <div class="ct-f"><span>${lcl ? `You’re in · ${lcl.members} fan${lcl.members === 1 ? '' : 's'} so far` : 'Join any one contest below (a 3, 5 or 10-player battle or a challenge) and you’re in automatically — free'}</span>${lcl ? '<span class="ct-ok">✓ In</span>' : ''}</div>
@@ -1207,7 +1209,7 @@ async function drawContests() {
     <div class="ct-g">${st.map(card).join('')}</div>
     <h3 style="margin-top:18px">🤝 Challenge your friends</h3><p>Make a private contest and send the code. Only people with the code can join. Same prizes, and at least ${MIN_PLAYERS} players needed${gold && mfee ? ' — otherwise your coin comes back' : ''}.</p>
     ${Object.values(priv).map(c => `<div class="ct on goldc"><div class="ct-h"><b>Code ${esc(c.code)}</b><span>${c.members}/${c.size} joined${gold && PRIZE[c.size] ? ` · 🏆 ${PRIZE[c.size]} coins` : ''}</span></div><div class="ct-f"><span class="small">${c.members < MIN_PLAYERS ? `Needs ${MIN_PLAYERS - c.members} more to play` : 'Ready to play ✓'}</span>
-      <a class="btn sm" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`⚔️ I challenge you in LCL fantasy! ${tcode(m.team_a)} v ${tcode(m.team_b)}\nJoin my ${c.size}-player challenge with code *${c.code}*${c.fee ? ` (1 gold coin, winner gets ${PRIZE[c.size] || 2} 🪙)` : gold ? ` (free today, winner gets ${PRIZE[c.size] || 2} 🪙)` : ''} before the match starts 🔥\nNew here? You get 10 free gold coins when you sign up.\n\n👉 ${location.origin}/account#join=${c.code}`)}">📲 Send code</a></div><div class="ct-ms">${c.names.map(n => `<span class="ct-m${/\(you\)$/.test(n) ? ' me' : ''}">${esc(n)}</span>`).join('')}</div></div>`).join('')}
+      <a class="btn sm" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`⚔️ I challenge you in LCL fantasy! ${tcode(m.team_a)} v ${tcode(m.team_b)}\nJoin my ${c.size}-player challenge with code *${c.code}*${c.fee ? ` (1 gold coin, winner gets ${PRIZE[c.size] || 2} 🪙)` : gold ? ` (free today, winner gets ${PRIZE[c.size] || 2} 🪙)` : ''} before the match starts 🔥\nNew here? You get 10 free gold coins when you sign up.\n\n👉 ${location.origin}/account#join=${c.code}`)}">📲 Send code</a></div>${c.members < c.size ? `<button type="button" class="ct-leave" data-act="ctleave" data-v="${c.id}" data-n="${esc('challenge ' + c.code)}">Leave${c.fee ? ' · coin back' : ''}</button>` : ''}<div class="ct-ms">${c.names.map(n => `<span class="ct-m${/\(you\)$/.test(n) ? ' me' : ''}">${esc(n)}</span>`).join('')}</div></div>`).join('')}
     <div class="ct-new">${[3, 5, 10].map(n => `<button type="button" class="btn sm${gold ? ' gold' : ''}" data-act="${saved ? 'ctnew' : 'ctneed'}" data-v="${n}" ${!saved || coins >= mfee ? '' : 'disabled'}>+ ${n}-player challenge${gold ? ` · ${tag(mfee)} · 🏆 ${PRIZE[n]}` : ''}</button>`).join('')}</div>
     ${gold && saved && coins < mfee ? `<p class="faint small" style="margin-top:8px">No gold coins left. Claim your next free coin at the top when the timer reaches zero.</p>` : ''}
     <div class="search" style="margin-top:12px"><input class="inp" name="ctcode" maxlength="8" placeholder="Have a code? e.g. 7KD3QX" style="text-transform:uppercase"><button type="button" class="btn blue" data-act="ctcode">Join</button></div>
@@ -1309,6 +1311,14 @@ async function gamesClick(act, el, v) {
   if (act === 'gsave') { const m = el.dataset.m, d = G.draft[m]; busy(el, true); await api.savePrediction({ match_id: m, pick: d.pick, potm: d.potm || null, top_bat: d.top_bat || null, top_bowl: d.top_bowl || null }); delete G.draft[m]; toast('Your picks are saved', 'ok'); showTab(); return true; }
   if (act === 'claim') { await claimBonus(el); return true; }
   if (act === 'coins') { if (S.wallet && Date.parse(S.wallet.next_bonus_at) <= Date.now()) await claimBonus(el); else { S.tab = 'fantasy'; showTab(); } return true; }
+  if (act === 'ctleave') {
+    if (!await confirmBox(`Leave ${el.dataset.n}?`, 'You can leave because this contest isn’t full yet. Your coin comes back if you paid one. You can join again later.', 'Leave', 'red')) return true;
+    busy(el, true);
+    try { const back = await api.leaveContest(+v); toast(`You left ${el.dataset.n}${back ? ` · ${back} coin back` : ''}`, 'ok'); await refreshWallet(false); }
+    catch (e) { toast(e.message, 'err'); }
+    finally { $('#fxct').innerHTML = ''; drawContests(); }
+    return true;
+  }
   if (act === 'ctneed') {
     const miss = fxMissing(); toast('⚠️ Save your team first: ' + miss.map(x => x.replace(/<[^>]+>/g, '')).join(' → '), 'err');
     const m = G.ms.find(x => x.match_id === FX.mid), R = fxRule(m);

@@ -352,3 +352,4 @@ nav.tabs{background:rgba(6,14,36,.97);-webkit-backdrop-filter:blur(12px);backdro
 .cel-adm .cel-row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 0;border-bottom:1px dashed rgba(255,255,255,.12)}
 .gift-f textarea{font:inherit;font-size:14px;line-height:1.4}
 .gift-n{flex-wrap:wrap}.gift-n span{width:40px;height:40px}
+.ct-leave{margin-top:8px;background:none;border:1px solid rgba(248,113,113,.6);color:#fca5a5;border-radius:999px;padding:5px 12px;font:inherit;font-size:12px;font-weight:700;cursor:pointer}.ct-leave:hover{background:rgba(248,113,113,.12)}
