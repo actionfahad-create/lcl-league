@@ -1,6 +1,7 @@
 -- LCL battle rules from 6 Dec. Safe to run again.
 -- 1) Every battle and private challenge must be FULL (2/2, 3/3, 5/5, 10/10). If not full when the match is settled,
 --    it is cancelled and every entry is refunded.
+-- 3) Leave one chosen team from a battle (or all of them); each entry is refunded.
 -- 2) You can put more than one of your teams in the same battle (max 4, and always leaving at least one spot for
 --    another player): 2-player = 1 team, 3-player = 2, 5-player = 4, 10-player = 4. Each team pays its own entry.
 --    The prize is paid once per fan, to the best-scoring team.
@@ -74,20 +75,25 @@ begin
   if not found then raise exception 'You are not in this contest.'; end if;
 end $$;
 
-create or replace function public.leave_contest(p_contest bigint) returns int
+drop function if exists public.leave_contest(bigint);
+create or replace function public.leave_contest(p_contest bigint, p_team int default null) returns int
 language plpgsql security definer set search_path = public as $$
 declare f public.fantasy_contests; n int; k int;
 begin
   select * into f from public.fantasy_contests where id = p_contest;
   if f.id is null or f.size = 100 then raise exception 'Contest not found.'; end if;
-  if not exists (select 1 from public.fantasy_contest_entries where contest_id = f.id and user_id = auth.uid()) then raise exception 'You are not in this contest.'; end if;
+  if not exists (select 1 from public.fantasy_contest_entries where contest_id = f.id and user_id = auth.uid() and (p_team is null or team_no = p_team))
+    then raise exception 'That team is not in this contest.'; end if;
   if now() >= public.lock_at(f.match_id) then raise exception 'The match has locked — contests can no longer be changed.'; end if;
   perform pg_advisory_xact_lock(hashtext(f.match_id || ':' || f.size));
   select count(*) into n from public.fantasy_contest_entries where contest_id = f.id;
   if n >= f.size then raise exception 'This contest is full, so you can''t leave it.'; end if;
-  if f.code is not null and f.created_by = auth.uid() and exists (select 1 from public.fantasy_contest_entries where contest_id = f.id and user_id <> auth.uid()) then raise exception 'You created this challenge and friends have joined, so you can''t leave it.'; end if;
-  select count(*) into k from public.fantasy_contest_entries where contest_id = f.id and user_id = auth.uid();
-  delete from public.fantasy_contest_entries where contest_id = f.id and user_id = auth.uid();
+  -- the creator of a private challenge can't leave completely once friends have joined (but can take out extra teams)
+  if f.code is not null and f.created_by = auth.uid() and exists (select 1 from public.fantasy_contest_entries where contest_id = f.id and user_id <> auth.uid())
+     and (p_team is null or (select count(*) from public.fantasy_contest_entries where contest_id = f.id and user_id = auth.uid()) <= 1)
+    then raise exception 'You created this challenge and friends have joined, so you can''t leave it.'; end if;
+  select count(*) into k from public.fantasy_contest_entries where contest_id = f.id and user_id = auth.uid() and (p_team is null or team_no = p_team);
+  delete from public.fantasy_contest_entries where contest_id = f.id and user_id = auth.uid() and (p_team is null or team_no = p_team);
   if f.fee > 0 then perform public.coin_move(auth.uid(), f.fee * k, 'refund', f.id); end if;
   if n = k then delete from public.fantasy_contests where id = f.id; end if;
   return f.fee * k;
@@ -126,4 +132,4 @@ begin
   return n;
 end $$;
 revoke all on function public.settle_core(text, jsonb) from public, anon, authenticated;
-grant execute on function public.join_contest(text, int, int, int), public.join_challenge(text, int), public.switch_contest_team(bigint, int), public.leave_contest(bigint) to authenticated;
+grant execute on function public.join_contest(text, int, int, int), public.join_challenge(text, int), public.switch_contest_team(bigint, int), public.leave_contest(bigint, int) to authenticated;
