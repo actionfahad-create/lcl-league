@@ -405,3 +405,16 @@ nav.tabs{background:rgba(6,14,36,.97);-webkit-backdrop-filter:blur(12px);backdro
 .pt-f button{padding:6px 12px;border-radius:999px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.05);color:inherit;font:inherit;font-weight:700;font-size:13px;cursor:pointer}
 .pt-f button.on{background:#ffd54a;color:#1a1300;border-color:#ffd54a}
 .pt-w{overflow-x:auto}.t4-board.pt td,.t4-board.pt th{white-space:nowrap}
+
+/* started battles list under each battle card */
+.tiers button{position:relative}
+.tiers button .tl{position:absolute;top:-8px;right:-6px;font-style:normal;font-size:10px;font-weight:800;background:#ef4444;color:#fff;border-radius:999px;padding:1px 6px;box-shadow:0 0 0 2px #0b1230}
+.ct-live{margin-top:12px;border-top:1px dashed rgba(245,197,66,.3);padding-top:10px;display:flex;flex-direction:column;gap:8px}
+.ct-lh{font-size:12px;font-weight:800;letter-spacing:.3px;color:#fbbf24}
+.ct-lr{display:flex;align-items:center;gap:10px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);border-radius:14px;padding:8px 10px}
+.ct-lr.hot{border-color:rgba(239,68,68,.55)}
+.ct-le{flex:none;min-width:52px;text-align:center;font-size:15px;color:#f5c542}
+.ct-li{flex:1;min-width:0;display:flex;flex-direction:column;font-size:13px;line-height:1.3}
+.ct-li small{color:#9aa6cf;font-size:11.5px}
+.ct-lr.hot .ct-li small{color:#fca5a5}
+.ct-lr .btn.sm{flex:none;white-space:nowrap}

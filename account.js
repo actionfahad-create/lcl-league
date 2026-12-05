@@ -1225,9 +1225,19 @@ async function drawContests() {
   const pubMine = {}; Object.entries(memb).forEach(([id, rows]) => { const r0 = rows[0]; if (!r0.is_private) (pubMine[r0.size] = pubMine[r0.size] || []).push({ id, no: r0.no, rows, members: r0.members }); });
   const bySize = {}; st.forEach(r => (bySize[r.size] = bySize[r.size] || []).push(r));
   const TSEL = S.cache.ctTier = S.cache.ctTier || {};
-  const pickTier = sz => { const rows = bySize[sz], w = TSEL[mid + '|' + sz]; return rows.find(r => (r.fee ?? 0) === w) || rows.find(r => r.mine) || rows[0]; };
+  const pickTier = sz => { const rows = bySize[sz], w = TSEL[mid + '|' + sz]; return rows.find(r => (r.fee ?? 0) === w) || rows.find(r => r.mine) || [...rows].filter(r => r.open_id && r.open_filled > 0).sort((a, b) => b.open_filled / b.size - a.open_filled / a.size || b.fee - a.fee)[0] || rows[0]; };
   const tierBar = sz => { const rows = bySize[sz]; if (rows.length < 2) return ''; const cur = pickTier(sz);
-    return `<div class="tiers" role="tablist" aria-label="Entry">${rows.map(r => `<button type="button" role="tab" class="${r === cur ? 'on' : ''}${r.mine ? ' in' : ''}" data-act="cttier" data-v="${sz}" data-f="${r.fee}"><b>🪙${r.fee}</b><small>🏆${prizeOf(sz, r.fee)}</small>${r.mine ? '<i>✓</i>' : ''}</button>`).join('')}</div>`; };
+    return `<div class="tiers" role="tablist" aria-label="Entry">${rows.map(r => `<button type="button" role="tab" class="${r === cur ? 'on' : ''}${r.mine ? ' in' : ''}" data-act="cttier" data-v="${sz}" data-f="${r.fee}"><b>🪙${r.fee}</b><small>🏆${prizeOf(sz, r.fee)}</small>${r.mine ? '<i>✓</i>' : r.open_id && r.open_filled > 0 ? `<em class="tl">${r.open_filled}/${sz}</em>` : ''}</button>`).join('')}</div>`; };
+  const joinBtn = (r, f) => { const full10 = !r.open_id && r.contests >= MAX_SETS;
+    return !saved ? `<button type="button" class="btn sm gold" data-act="ctneed">Join · ${tag(f)}</button>`
+      : r.mine >= MAX_MINE ? '<span class="ct-ok">✓ Max 4</span>'
+      : r.in_open ? (() => { const myIn = (memb[r.open_id] || []).filter(x => x.is_me).map(x => x.team_no || 1), more = myIn.length < teamCap(r.size) && (G.FMS[mid] || []).some(t => !myIn.includes(t.team_no));
+          return more ? `<button type="button" class="btn sm" data-act="ctjoin" data-v="${r.size}" data-f="${r.fee ?? ''}" data-x="${myIn.join(',')}" ${coins >= f ? '' : 'disabled'}>+ Add team · ${tag(f)}</button>` : `<span class="ct-wait">✓ In #${r.open_no}</span>`; })()
+      : full10 ? '<span class="faint small">All full</span>'
+      : `<button type="button" class="btn sm gold" data-act="ctjoin" data-v="${r.size}" data-f="${r.fee ?? ''}" ${coins >= f ? '' : 'disabled'}>Join${r.open_id ? ` #${r.open_no}` : ''} · ${tag(f)}</button>`; };
+  const liveList = sz => { const rows = (bySize[sz] || []).filter(x => x.open_id && x.open_filled > 0).sort((a, b) => b.fee - a.fee); if (!rows.length) return '';
+    return `<div class="ct-live"><div class="ct-lh">⚡ Started — waiting for players (${rows.length})</div>${rows.map(x => { const f = gold ? +(x.fee ?? mfee) || 0 : 0, lf = x.size - x.open_filled;
+      return `<div class="ct-lr${lf <= 1 ? ' hot' : ''}"><span class="ct-le">${f ? `🪙<b>${f}</b>` : '<b>Free</b>'}</span><span class="ct-li"><b>#${x.open_no} · ${x.open_filled}/${x.size} joined</b><small>${lf} spot${lf === 1 ? '' : 's'} left${gold ? ` · 🏆 ${prizeOf(x.size, f)} coins` : ''}</small></span>${joinBtn(x, f)}</div>`; }).join('')}</div>`; };
   const card = r => { const f = gold ? +(r.fee ?? mfee) || 0 : 0, mine = (pubMine[r.size] || []).filter(c => (c.rows[0].fee || 0) === (r.fee ?? (c.rows[0].fee || 0))).sort((x, y) => x.no - y.no), left = r.size - (r.open_filled || 0);
     const full10 = !r.open_id && r.contests >= MAX_SETS, maxed = r.mine >= MAX_MINE;
     const btn = !saved ? `<button type="button" class="btn sm gold" data-act="ctneed">Join · ${tag(f)}</button>`
@@ -1240,7 +1250,7 @@ async function drawContests() {
     return `<div class="ct goldc${r.mine ? ' on' : ''}"><div class="ct-h"><b>${C_NAMES[r.size]}</b><span>${r.size} spots · ${f ? `entry 🪙${f}` : 'Free'}${gold ? ` · 🏆 ${prizeOf(r.size, f)} coins` : ''}</span></div>${tierBar(r.size)}
       ${r.open_id ? `<div class="ct-bar"><i style="width:${Math.round((r.open_filled || 0) / r.size * 100)}%"></i></div>` : ''}
       <div class="ct-f"><span class="${r.open_id && left <= 1 ? 'hot' : ''}">${line}</span>${btn}</div>
-      <div class="ct-sets"><span>${r.contests} of ${MAX_SETS} contests started</span><span>You: ${r.mine}/${MAX_MINE}</span></div>
+      <div class="ct-sets"><span>${r.contests} of ${MAX_SETS} contests started</span><span>You: ${r.mine}/${MAX_MINE}</span></div>${liveList(r.size)}
       ${mine.map(c => { const myTs = c.rows.filter(x => x.is_me).map(x => x.team_no || 1), myT = myTs[0] || 1; return `<div class="ct-mine"><div class="ct-mh"><b>#${c.no} ${myTs.map(t => `<span class="tno">Team ${t}</span>`).join(' ')}</b><span class="${c.members >= r.size ? 'full' : ''}">${c.members >= r.size ? `Full · ${c.members}/${r.size} ✓` : `${c.members}/${r.size} · ${c.members >= minOf(r.size) ? 'on' : `needs ${minOf(r.size) - c.members} more to play`}`}</span></div><div class="ct-ms">${who(c.id)}</div>${c.members < r.size ? `<button type="button" class="ct-leave" data-act="ctleave" data-v="${c.id}" data-t="${myTs.join(',')}" data-n="${esc(C_NAMES[r.size] + ' #' + c.no)}">${myTs.length > 1 ? `Leave #${c.no} / take out a team` : `Leave #${c.no}`}${c.rows[0].fee ? ' · coin back' : ''}</button>` : ''}${(G.FMS[mid] || []).length > 1 && myTs.length === 1 ? `<button type="button" class="ct-sw" data-act="ctswitch" data-v="${c.id}" data-t="${myT}">⇄ Change team</button>` : ''}</div>`; }).join('')}</div>`; };
   const lcl = (pubMine[100] || [])[0];
   const lclCard = `<div class="ct lclb${lcl ? ' on' : ''}"><div class="ct-h"><b>👑 LCL Battle</b><span>Free${gold ? ` · 🏆 ${PRIZE[100]} coins` : ''}</span></div>
