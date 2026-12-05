@@ -263,3 +263,4 @@ body{background:var(--bg)}
 .wal-d{display:inline-flex;align-items:baseline;gap:4px;margin-left:14px;font-size:20px}
 .wal-d b{font-size:24px;color:#8fd3ff;line-height:1}
 .ct.dia-soon{border:1px dashed rgba(120,200,255,.45)!important;background:rgba(120,200,255,.06)}
+.fx-edit{margin:8px 0 12px;padding:10px 12px;border-radius:12px;border:1px solid rgba(255,196,0,.4);background:rgba(255,196,0,.08);font-size:14px;line-height:1.5}
