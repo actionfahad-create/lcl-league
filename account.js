@@ -1,0 +1,1425 @@
+// LCL Accounts — sign-in, registration and role dashboards (Admin / Team Owner / User).
+// Talks to Supabase (Auth + Postgres with row-level security + Storage). With no keys in
+// config.js it runs a clearly-labelled in-memory DEMO so the design can be reviewed safely.
+const CFG = Object.assign({ url: '', anonKey: '', google: true, idleMinutes: 30, defaultCountry: '+971', siteUrl: 'index.html' }, window.LCL_AUTH || {});
+// Remember me: ticked = stay signed in on this device; unticked = session ends when the browser closes (and after idle time)
+const REM = { on: () => { try { return localStorage.getItem('lcl.remember') !== '0'; } catch (_) { return true; } }, set(v) { try { localStorage.setItem('lcl.remember', v ? '1' : '0'); } catch (_) { } } };
+const RStore = {
+  getItem(k) { try { return localStorage.getItem(k) ?? sessionStorage.getItem(k); } catch (_) { return null; } },
+  setItem(k, v) { try { const keep = REM.on(); (keep ? localStorage : sessionStorage).setItem(k, v); (keep ? sessionStorage : localStorage).removeItem(k); } catch (_) { } },
+  removeItem(k) { try { localStorage.removeItem(k); sessionStorage.removeItem(k); } catch (_) { } }
+};
+// Remember how the page was opened, before the sign-in library tidies the address bar
+const BOOT_HASH = location.hash, BOOT_SEARCH = location.search;
+const SB_ESM = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm';
+const LOGO = 'data/brand/lcl-icon.png';
+const TZ = 'Asia/Dubai';
+
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ls = { get(k) { try { return localStorage.getItem(k); } catch (_) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (_) { } } };
+const app = $('#app');
+
+// ---------------------------------------------------------------- validation
+const COUNTRIES = [
+  ['+971', 'UAE', /^5\d{8}$/], ['+91', 'India', /^[6-9]\d{9}$/], ['+966', 'Saudi Arabia', /^5\d{8}$/],
+  ['+974', 'Qatar', /^[3-7]\d{7}$/], ['+968', 'Oman', /^[79]\d{7}$/], ['+973', 'Bahrain', /^[3-9]\d{7}$/],
+  ['+965', 'Kuwait', /^[4569]\d{7}$/], ['+92', 'Pakistan', /^3\d{9}$/], ['+94', 'Sri Lanka', /^7\d{8}$/],
+  ['+880', 'Bangladesh', /^1\d{9}$/], ['+977', 'Nepal', /^9\d{9}$/], ['+44', 'UK', /^7\d{9}$/],
+  ['+1', 'USA / Canada', /^\d{10}$/], ['+61', 'Australia', /^4\d{8}$/]
+];
+const E164 = /^\+[1-9]\d{7,14}$/;
+function normMobile(cc, raw) {
+  let d = String(raw || '').replace(/[\s\-().]/g, '');
+  if (d.startsWith('00')) d = '+' + d.slice(2);
+  if (d.startsWith('+')) return E164.test(d) ? d : null;
+  if (!/^\d+$/.test(d) || !cc) return null;
+  d = d.replace(/^0+/, '');
+  const c = COUNTRIES.find(x => x[0] === cc);
+  if (c && !c[2].test(d)) return null;
+  return E164.test(cc + d) ? cc + d : null;
+}
+function splitMobile(e) {
+  if (!e) return [CFG.defaultCountry, ''];
+  const c = [...COUNTRIES].sort((a, b) => b[0].length - a[0].length).find(x => e.startsWith(x[0]));
+  return c ? [c[0], e.slice(c[0].length)] : ['', e];
+}
+const fmtMobile = e => { const [cc, n] = splitMobile(e); return cc ? `${cc} ${n.replace(/(\d{2,3})(?=(\d{3,4})+$)/g, '$1 ')}` : e || '—'; };
+const RULES = [['len', '8+ characters'], ['up', 'Uppercase'], ['low', 'Lowercase'], ['num', 'Number'], ['sym', 'Symbol']];
+const COMMON = ['password', '12345678', 'qwerty', 'iloveyou', 'cricket', 'lcl12345', 'admin123', 'welcome', 'abc12345', '11111111'];
+function pwCheck(p, ctx = {}) {
+  const r = { len: p.length >= 8, up: /[A-Z]/.test(p), low: /[a-z]/.test(p), num: /\d/.test(p), sym: /[^A-Za-z0-9]/.test(p) };
+  const lp = p.toLowerCase(); let bad = null;
+  if (COMMON.some(c => lp.includes(c))) bad = 'Too easy to guess — avoid common words';
+  const digits = (ctx.mobile || '').replace(/\D/g, '');
+  if (digits.length > 6 && p.includes(digits.slice(-6))) bad = 'Don’t use your mobile number in the password';
+  if (p.length > 72) bad = 'Maximum 72 characters';
+  const score = Object.values(r).filter(Boolean).length + (p.length >= 12 ? 1 : 0) - (bad ? 2 : 0);
+  return { r, bad, ok: Object.values(r).every(Boolean) && !bad, score: Math.max(0, score) };
+}
+const okEmail = e => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e) && e.length <= 254;
+
+// ---------------------------------------------------------------- dates (Dubai, UTC+4, no DST)
+const fmtDT = t => new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true }).format(new Date(t));
+const toLocalInput = t => new Date(new Date(t).getTime() + 4 * 3600e3).toISOString().slice(0, 16);
+const fromLocalInput = v => new Date(v + ':00+04:00').toISOString();
+function left(ms) {
+  if (ms <= 0) return 'Closed';
+  const m = Math.floor(ms / 60e3), d = Math.floor(m / 1440), h = Math.floor(m % 1440 / 60), mm = m % 60;
+  return d ? `${d}d ${h}h left` : h ? `${h}h ${mm}m left` : `${mm}m left`;
+}
+
+// ---------------------------------------------------------------- UI helpers
+const ICON = {
+  eye: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+  g: '<svg width="18" height="18" viewBox="0 0 48 48"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3l5.7-5.7C34.1 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3l5.7-5.7C34.1 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>',
+  back: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M15 18l-6-6 6-6"/></svg>'
+};
+function toast(msg, kind = '') {
+  const t = document.createElement('div'); t.className = 'toast ' + kind; t.textContent = msg;
+  $('#toasts').appendChild(t); setTimeout(() => { t.style.transition = 'opacity .4s'; t.style.opacity = 0; setTimeout(() => t.remove(), 400); }, kind === 'err' ? 5200 : 3200);
+}
+function busy(btn, on) {
+  if (!btn) return;
+  if (on) { btn.dataset.label = btn.innerHTML; btn.disabled = true; btn.innerHTML = '<i class="spin"></i>'; }
+  else { btn.disabled = false; if (btn.dataset.label) btn.innerHTML = btn.dataset.label; }
+}
+function showErr(form, msg) { const e = $('.err', form); if (!e) return toast(msg, 'err'); e.textContent = msg; e.classList.remove('on'); void e.offsetWidth; e.classList.add('on'); }
+function modal(html, opt = {}) {
+  return new Promise(res => {
+    const m = document.createElement('div'); m.className = 'modal'; m.innerHTML = `<div class="glass" role="dialog" aria-modal="true">${html}</div>`;
+    document.body.appendChild(m);
+    const close = v => { m.remove(); removeEventListener('keydown', k); res(v); };
+    const k = e => { if (e.key === 'Escape') close(null); };
+    addEventListener('keydown', k);
+    m.addEventListener('click', e => { if (e.target === m) close(null); const b = e.target.closest('[data-v]'); if (b) { if (opt.check && !opt.check(b)) { const i = $('input', m); if (i) { i.focus(); i.style.borderColor = 'var(--red,#f87171)'; } return; } close(b.dataset.v); } });
+    setTimeout(() => ($('input', m) || $('[data-v]:last-child', m) || m).focus?.(), 30);
+  });
+}
+const confirmBox = (title, text, yes = 'Yes', cls = 'gold') => modal(`<h4>${esc(title)}</h4><p class="muted">${esc(text)}</p><div class="row"><button class="btn" data-v="">Cancel</button><button class="btn ${cls}" data-v="1">${esc(yes)}</button></div>`);
+const initials = n => String(n || '?').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase();
+const avatar = (url, name, cls = 'av') => url ? `<img class="${cls}" src="${esc(url)}" alt="">` : `<span class="${cls}" aria-hidden="true">${esc(initials(name))}</span>`;
+const roleName = r => ({ admin: 'Admin', team_owner: 'Team Owner', user: 'Member' }[r] || r);
+
+const mobileField = (name, val, label = 'Mobile number') => {
+  const [cc, num] = splitMobile(val);
+  return `<label class="fld"><span>${label}</span><div class="mob">
+    <select name="${name}_cc" aria-label="Country code">${COUNTRIES.map(c => `<option value="${c[0]}"${c[0] === cc ? ' selected' : ''}>${c[1]} ${c[0]}</option>`).join('')}<option value=""${cc === '' ? ' selected' : ''}>Other (type +code)</option></select>
+    <input name="${name}" inputmode="tel" autocomplete="tel-national" placeholder="50 123 4567" value="${esc(num)}" required maxlength="20"></div></label>`;
+};
+const pwField = (name, label, { meter = false, auto = 'current-password' } = {}) => `<label class="fld"><span>${label}</span><div class="pw">
+  <input type="password" name="${name}" autocomplete="${auto}" required minlength="8" maxlength="72"><button type="button" class="eye" data-act="eye" aria-label="Show password">${ICON.eye}</button></div>
+  ${meter ? `<div class="meter"><i data-meter="${name}"></i></div><ul class="rules" data-rules="${name}">${RULES.map(([k, t]) => `<li data-k="${k}">${t}</li>`).join('')}<li class="bad" data-bad="${name}" hidden></li></ul>` : ''}</label>`;
+function meter(input) {
+  const name = input.name, bar = $(`[data-meter="${name}"]`); if (!bar) return;
+  const form = input.form, mob = form && form.mobile ? normMobile(form.mobile_cc?.value, form.mobile.value) : S.profile?.mobile;
+  const c = pwCheck(input.value, { mobile: mob || '' });
+  bar.style.width = Math.min(100, c.score / 6 * 100) + '%';
+  bar.style.background = c.ok ? (c.score >= 6 ? 'var(--green)' : '#a3e635') : c.score >= 3 ? 'var(--amber)' : 'var(--red)';
+  $$(`[data-rules="${name}"] li[data-k]`).forEach(li => li.classList.toggle('ok', c.r[li.dataset.k]));
+  const b = $(`[data-bad="${name}"]`); if (b) { b.hidden = !c.bad; b.textContent = c.bad || ''; }
+}
+
+// ---------------------------------------------------------------- photo: square-crop + shrink before upload
+async function shrink(file) {
+  if (!/^image\/(jpeg|png|webp|heic|heif)/.test(file.type)) throw new Error('Please choose a JPG, PNG or WebP photo.');
+  if (file.size > 15e6) throw new Error('That photo is too large (max 15 MB).');
+  const bmp = await createImageBitmap(file);
+  const side = Math.min(bmp.width, bmp.height), out = Math.min(512, side);
+  const c = document.createElement('canvas'); c.width = c.height = out;
+  c.getContext('2d').drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, out, out);
+  return await new Promise(r => c.toBlob(r, 'image/jpeg', .86));
+}
+
+// ================================================================ data layer: Supabase
+function friendly(m = '') {
+  if (/Database error saving new user/i.test(m)) return 'This mobile number is already registered. Try signing in instead.';
+  if (/profiles_mobile_key|duplicate key.*mobile/i.test(m)) return 'This mobile number is already used by another account.';
+  if (/profiles_mobile_check/i.test(m)) return 'Please enter a valid mobile number.';
+  if (/team_players_team_player_name_key/i.test(m)) return 'That player is already on the team list.';
+  if (/row-level security|violates row-level/i.test(m)) return 'Not allowed — it may have closed, or you don’t have permission.';
+  if (/Invalid login/i.test(m)) return 'Wrong email or password.';
+  if (/rate limit|too many/i.test(m)) return 'Too many attempts. Please wait a few minutes and try again.';
+  if (/same.*password|should be different/i.test(m)) return 'Your new password must be different from the old one.';
+  if (/weak|Password should/i.test(m)) return 'That password is too weak. Use 8+ characters with upper/lower case, a number and a symbol.';
+  if (/Failed to fetch|NetworkError/i.test(m)) return 'No connection. Check your internet and try again.';
+  return m || 'Something went wrong. Please try again.';
+}
+async function liveApi() {
+  const { createClient } = await import(SB_ESM);
+  const sb = createClient(CFG.url, CFG.anonKey, { auth: { storage: RStore, persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'implicit' } });
+  const here = location.origin + location.pathname;
+  const ok = ({ data, error }) => { if (error) throw new Error(friendly(error.message)); return data; };
+  const uid = async () => (await sb.auth.getSession()).data.session?.user?.id;
+  const stamp = () => new Date().toISOString();
+  async function fn(name, body) {
+    const { data, error } = await sb.functions.invoke(name, { body });
+    if (error) { let m = error.message; try { const j = await error.context.json(); m = j.error || m; } catch (_) { } throw new Error(friendly(m)); }
+    if (data && data.error) throw new Error(data.error);
+    return data;
+  }
+  return {
+    mode: 'live',
+    onAuth(cb) { sb.auth.onAuthStateChange((ev, s) => setTimeout(() => cb(ev, s), 0)); },
+    async session() { return (await sb.auth.getSession()).data.session; },
+    async profile() { const id = await uid(); return id ? ok(await sb.from('profiles').select('*').eq('id', id).maybeSingle()) : null; },
+    async register({ full_name, mobile, email, password }) {
+      const { data, error } = await sb.auth.signUp({ email, password, options: { data: { full_name, mobile }, emailRedirectTo: here } });
+      if (error) throw new Error(friendly(error.message));
+      if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) throw new Error('This email is already registered. Sign in, or use “Forgot password”.');
+      return { confirm: !data.session };
+    },
+    async loginMobile(mobile, password) { const t = await fn('mobile-login', { mobile, password }); ok(await sb.auth.setSession(t)); },
+    async loginGoogle() { ok(await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: here } })); },
+    async forgot(email) { ls.set('lcl.recoverAt', String(Date.now())); ok(await sb.auth.resetPasswordForEmail(email, { redirectTo: here })); },
+    async verifyLink(token_hash, type) { ok(await sb.auth.verifyOtp({ token_hash, type })); },
+    async setPassword(password) { ok(await sb.auth.updateUser({ password })); },
+    async hasPassword() { const s = await this.session(); return !!s?.user?.identities?.some(i => i.provider === 'email'); },
+    async changePassword(cur, next) {
+      const s = await this.session();
+      if (await this.hasPassword()) {
+        const { error } = await sb.auth.signInWithPassword({ email: s.user.email, password: cur });
+        if (error) throw new Error('Your current password is not correct.');
+      }
+      ok(await sb.auth.updateUser({ password: next }));
+    },
+    async updateProfile(p) { const id = await uid(); return ok(await sb.from('profiles').update(p).eq('id', id).select().single()); },
+    async uploadPhoto(blob) {
+      const id = await uid(), path = `${id}/avatar-${Date.now()}.jpg`;
+      ok(await sb.storage.from('avatars').upload(path, blob, { contentType: 'image/jpeg', upsert: false }));
+      const old = (await this.profile())?.photo_path;
+      await this.updateProfile({ photo_path: path });
+      if (old && old !== path) sb.storage.from('avatars').remove([old]);
+      return path;
+    },
+    async photoUrl(path) { if (!path) return null; const { data } = await sb.storage.from('avatars').createSignedUrl(path, 3600); return data?.signedUrl || null; },
+    async touch() { const id = await uid(); if (id) await sb.from('profiles').update({ last_seen: stamp() }).eq('id', id); },
+    async logout(global) { await sb.auth.signOut({ scope: global ? 'global' : 'local' }); },
+    async matches() { return ok(await sb.from('prediction_matches').select('*').gte('starts_at', new Date(Date.now() - 10 * 864e5).toISOString()).order('starts_at')); },
+    async allMatches() { return ok(await sb.from('prediction_matches').select('*').order('starts_at', { ascending: false }).limit(300)); },
+    async myVotes() { return ok(await sb.from('predictions').select('match_id,pick').eq('user_id', await uid())); },
+    async vote(match_id, pick) { ok(await sb.from('predictions').upsert({ user_id: await uid(), match_id, pick, updated_at: stamp() })); },
+    async tally() { return ok(await sb.rpc('prediction_tally')) || []; },
+    async fantasySettings() { return (ok(await sb.from('app_settings').select('value').eq('key', 'fantasy').maybeSingle()))?.value || { open: false }; },
+    async myFantasy(season) { return ok(await sb.from('fantasy_teams').select('*').eq('user_id', await uid()).eq('season', season).maybeSingle()); },
+    async saveFantasy(t) { ok(await sb.from('fantasy_teams').upsert({ ...t, user_id: await uid(), updated_at: stamp() })); },
+    async players(team) { let q = sb.from('team_players').select('*').order('player_name'); if (team) q = q.eq('team', team); return ok(await q); },
+    async addPlayer(r) { ok(await sb.from('team_players').insert(r)); },
+    async updatePlayer(id, p) { ok(await sb.from('team_players').update(p).eq('id', id)); },
+    async removePlayer(id) { ok(await sb.from('team_players').delete().eq('id', id)); },
+    async users() { return ok(await sb.from('profiles').select('*').order('created_at', { ascending: false }).limit(2000)); },
+    admin(body) { return fn('admin-users', body); },
+    async saveMatches(rows) { ok(await sb.from('prediction_matches').upsert(rows)); },
+    async deleteMatch(id) { ok(await sb.from('prediction_matches').delete().eq('match_id', id)); },
+    async saveFantasySettings(v) { ok(await sb.from('app_settings').upsert({ key: 'fantasy', value: v, updated_at: stamp() })); },
+    async adminLog() { return ok(await sb.from('admin_log').select('*').order('at', { ascending: false }).limit(150)); },
+    async top4Settings() { return (ok(await sb.from('app_settings').select('value').eq('key', 'top4').maybeSingle()))?.value || { open: false }; },
+    async myTop4(season) { return ok(await sb.from('top4_picks').select('*').eq('user_id', await uid()).eq('season', season).maybeSingle()); },
+    async saveTop4(season, picks) { ok(await sb.from('top4_picks').upsert({ user_id: await uid(), season, picks, updated_at: stamp() })); },
+    async top4Board(season) { return ok(await sb.rpc('top4_board', { p_season: season })) || []; },
+    async top4Tally(season) { return ok(await sb.rpc('top4_tally', { p_season: season })) || []; },
+    async feed() { const r = await fetch('data/s09.json', { cache: 'no-store' }); if (!r.ok) throw new Error('Could not read the S09 data from the website (data/s09.json).'); return r.json(); },
+    async myPredictions() { return ok(await sb.from('predictions').select('match_id,pick,potm,top_bat,top_bowl').eq('user_id', await uid())); },
+    async savePrediction(r) { ok(await sb.from('predictions').upsert({ ...r, user_id: await uid(), updated_at: stamp() })); },
+    async myFantasyMatches() { return ok(await sb.from('fantasy_match_teams').select('*').eq('user_id', await uid())); },
+    async saveFantasyMatch(r) { ok(await sb.from('fantasy_match_teams').upsert({ ...r, user_id: await uid(), updated_at: stamp() })); },
+    async gamesPredictions() { return ok(await sb.rpc('games_predictions')) || []; },
+    async gamesFantasy() { return ok(await sb.rpc('games_fantasy')) || []; },
+    async siteData() { const r = await fetch('data/league.json', { cache: 'no-store' }); if (!r.ok) throw new Error('Could not read the site data file (data/league.json).'); return r.json(); }
+  };
+}
+
+// ================================================================ data layer: DEMO (in memory, nothing saved)
+function demoApi() {
+  const H = 3600e3, now = Date.now(), PW = 'Demo@2026';
+  const mk = (id, full_name, mobile, email, role, team = null) => ({ id, full_name, mobile, email, role, team, blocked: false, photo_path: null, created_at: new Date(now - Math.random() * 60 * 864e5).toISOString(), last_seen: null });
+  const users = [mk('u-admin', 'Demo Admin', '+971500000001', 'admin@demo.lcl', 'admin'), mk('u-owner', 'Demo Owner', '+971500000002', 'owner@demo.lcl', 'team_owner', 'INDIAA'),
+    mk('u-fan', 'Demo Fan', '+971500000003', 'fan@demo.lcl', 'user'), mk('u-x', 'Sample Member', '+919800000004', 'member@demo.lcl', 'user')];
+  const pw = Object.fromEntries(users.map(u => [u.id, PW]));
+  const matches = [
+    { match_id: 'd1', title: 'Demo · Match 1', team_a: 'INDIAA', team_b: 'IRELANDD', starts_at: new Date(now + 26 * H).toISOString(), open: true, result: null },
+    { match_id: 'd2', title: 'Demo · Match 2', team_a: 'SRI LANKAA', team_b: 'INDIAA', starts_at: new Date(now + 74 * H).toISOString(), open: true, result: null },
+    { match_id: 'd0', title: 'Demo · Match 0', team_a: 'IRELANDD', team_b: 'SRI LANKAA', starts_at: new Date(now - 20 * H).toISOString(), open: true, result: 'IRELANDD' }];
+  const votes = [{ user_id: 'u-x', match_id: 'd1', pick: 'INDIAA' }, { user_id: 'u-x', match_id: 'd0', pick: 'IRELANDD' }];
+  const extra = { 'd1|INDIAA': 41, 'd1|IRELANDD': 23, 'd2|SRI LANKAA': 18, 'd2|INDIAA': 29, 'd0|IRELANDD': 37, 'd0|SRI LANKAA': 30 };
+  const cats = ['Marque', 'Diamond', 'Gold', 'Silver'];
+  let settings = { open: true, season: 'S09', title: 'Demo Fantasy Challenge', size: 11, pool: Array.from({ length: 24 }, (_, i) => ({ id: 'p' + String(i + 1).padStart(3, '0'), name: 'Demo Player ' + (i + 1), cat: cats[i % 4], nat: ['IND', 'IRE', 'SL'][i % 3] })) };
+  const fantasy = [];
+  const t4s = { open: true, season: 'S09', title: 'Demo · Pick your top 4', lock_at: new Date(now + 5 * 864e5).toISOString(), teams: ['CHENNAI SUPER KINGS', 'DELHI CAPITALS', 'GUJARAT TITANS', 'KOLKATA KNIGHT RIDERS', 'LUCKNOW SUPER GAINTS', 'MUMBAI INDIANS', 'PUNJAB KINGS', 'RAJASTHAN ROYALS', 'ROYAL CHALLENGERS BANGALORE', 'SUNRISERS HYDERABAD'], result: [] };
+  const t4 = [{ user_id: 'u-x', season: 'S09', picks: ['GUJARAT TITANS', 'SUNRISERS HYDERABAD', 'DELHI CAPITALS', 'MUMBAI INDIANS'], updated_at: new Date(now - 864e5).toISOString() }];
+  let pid = 10; const players = [
+    { id: 1, team: 'INDIAA', player_name: 'Demo Batter', role: 'Batter', jersey: 7, is_captain: true, status: 'approved' },
+    { id: 2, team: 'INDIAA', player_name: 'Demo Bowler', role: 'Bowler', jersey: 11, is_captain: false, status: 'approved' },
+    { id: 3, team: 'INDIAA', player_name: 'New Signing', role: 'All-rounder', jersey: 21, is_captain: false, status: 'pending' }];
+  const log = [], gp = [], gf = [];
+  let cur = null; const subs = [];
+  const fire = ev => subs.forEach(cb => setTimeout(() => cb(ev, cur), 0));
+  const me = () => users.find(u => u.id === cur?.user?.id);
+  const need = c => { if (!c) throw new Error('Not allowed — you don’t have permission.'); };
+  const wait = (ms = 350) => new Promise(r => setTimeout(r, ms));
+  const blobs = {};
+  return {
+    mode: 'demo', PW,
+    onAuth(cb) { subs.push(cb); },
+    async session() { return cur; },
+    async profile() { return me() ? { ...me() } : null; },
+    async register({ full_name, mobile, email, password }) {
+      await wait(); if (users.some(u => u.mobile === mobile)) throw new Error('This mobile number is already registered. Try signing in instead.');
+      if (users.some(u => u.email === email)) throw new Error('This email is already registered. Sign in, or use “Forgot password”.');
+      const u = mk('u-' + Date.now(), full_name, mobile, email, 'user'); users.push(u); pw[u.id] = password; return { confirm: true };
+    },
+    async loginMobile(mobile, password) {
+      await wait(500); const u = users.find(x => x.mobile === mobile);
+      if (!u || pw[u.id] !== password) throw new Error('Wrong mobile number or password.');
+      if (u.blocked) throw new Error('This account is blocked. Please contact the LCL admin.');
+      cur = { user: { id: u.id, email: u.email, identities: [{ provider: 'email' }] }, at: Date.now() }; fire('SIGNED_IN');
+    },
+    async loginGoogle() { await wait(); throw new Error('Google sign-in works once the site is connected to Supabase (demo mode).'); },
+    async forgot() { await wait(); },
+    async setPassword(p) { await wait(); pw[me().id] = p; },
+    async hasPassword() { return true; },
+    async changePassword(c, n) { await wait(); if (pw[me().id] !== c) throw new Error('Your current password is not correct.'); if (c === n) throw new Error('Your new password must be different from the old one.'); pw[me().id] = n; },
+    async updateProfile(p) {
+      await wait(); const u = me();
+      if (p.mobile && users.some(x => x.mobile === p.mobile && x.id !== u.id)) throw new Error('This mobile number is already used by another account.');
+      ['full_name', 'mobile', 'photo_path'].forEach(k => { if (k in p) u[k] = p[k]; }); return { ...u };
+    },
+    async uploadPhoto(blob) { await wait(); const path = me().id + '/a' + Date.now(); blobs[path] = URL.createObjectURL(blob); me().photo_path = path; return path; },
+    async photoUrl(p) { return p ? blobs[p] || null : null; },
+    async touch() { },
+    async logout() { cur = null; fire('SIGNED_OUT'); },
+    async matches() { await wait(200); return matches.map(m => ({ ...m })).sort((a, b) => a.starts_at.localeCompare(b.starts_at)); },
+    async allMatches() { return this.matches(); },
+    async myVotes() { return votes.filter(v => v.user_id === me().id); },
+    async vote(match_id, pick) {
+      await wait(250); const m = matches.find(x => x.match_id === match_id);
+      need(m && m.open && Date.now() < Date.parse(m.starts_at) && [m.team_a, m.team_b].includes(pick) && !me().blocked);
+      const v = votes.find(x => x.user_id === me().id && x.match_id === match_id); v ? v.pick = pick : votes.push({ user_id: me().id, match_id, pick });
+    },
+    async tally() {
+      const t = { ...extra }; votes.forEach(v => { const k = v.match_id + '|' + v.pick; t[k] = (t[k] || 0) + 1; });
+      return Object.entries(t).map(([k, n]) => { const [match_id, pick] = k.split('|'); return { match_id, pick, votes: n }; });
+    },
+    async fantasySettings() { return JSON.parse(JSON.stringify(settings)); },
+    async top4Settings() { return JSON.parse(JSON.stringify(t4s)); },
+    async myTop4(season) { return t4.find(x => x.user_id === me().id && x.season === season) || null; },
+    async saveTop4(season, picks) { await wait(); need(t4s.open && Date.now() < Date.parse(t4s.lock_at) && new Set(picks).size === 4 && picks.every(x => t4s.teams.includes(x))); const i = t4.findIndex(x => x.user_id === me().id && x.season === season); const row = { user_id: me().id, season, picks, updated_at: new Date().toISOString() }; i >= 0 ? t4[i] = row : t4.push(row); },
+    async top4Board(season) { const locked = Date.now() >= Date.parse(t4s.lock_at); return t4.filter(x => x.season === season).map(x => ({ name: (users.find(u => u.id === x.user_id)?.full_name || 'Member').split(' ')[0], picks: locked || x.user_id === me().id ? x.picks : null, score: 0, exact: 0, correct: 0, updated_at: x.updated_at, is_me: x.user_id === me().id })); },
+    async top4Tally(season) { const c = {}; t4.filter(x => x.season === season).forEach(x => x.picks.forEach(k => c[k] = (c[k] || 0) + 1)); const n = t4.filter(x => x.season === season).length; return Object.entries(c).map(([team, k]) => ({ team, n: k, members: n })).sort((a, b) => b.n - a.n); },
+    async myFantasy(season) { return fantasy.find(f => f.user_id === me().id && f.season === season) || null; },
+    async saveFantasy(t) {
+      await wait(); need(settings.open && t.players.length === settings.size && new Set(t.players).size === t.players.length && t.players.includes(t.captain) && t.players.includes(t.vice_captain) && t.captain !== t.vice_captain);
+      const i = fantasy.findIndex(f => f.user_id === me().id && f.season === t.season); const row = { ...t, user_id: me().id, updated_at: new Date().toISOString() };
+      i >= 0 ? fantasy[i] = row : fantasy.push(row);
+    },
+    async players(team) { const u = me(); need(u.role === 'admin' || (team && team === u.team)); return players.filter(p => !team || p.team === team).map(p => ({ ...p })); },
+    async addPlayer(r) { await wait(); const u = me(); need(u.role === 'admin' || r.team === u.team); if (players.some(p => p.team === r.team && p.player_name.toLowerCase() === r.player_name.toLowerCase())) throw new Error('That player is already on the team list.'); players.push({ ...r, id: ++pid, status: u.role === 'admin' ? (r.status || 'approved') : 'pending' }); },
+    async updatePlayer(id, p) { await wait(); const u = me(), x = players.find(y => y.id === id); need(x && (u.role === 'admin' || x.team === u.team)); Object.assign(x, p); if (u.role !== 'admin') x.status = 'pending'; },
+    async removePlayer(id) { await wait(); const i = players.findIndex(y => y.id === id); need(i >= 0); players.splice(i, 1); },
+    async users() { need(me().role === 'admin'); return users.map(u => ({ ...u })); },
+    async admin(b) {
+      await wait(); need(me().role === 'admin'); const t = users.find(u => u.id === b.user_id); if (!t) throw new Error('User not found.');
+      if (t.id === me().id && b.action !== 'reset_password') throw new Error('You can’t change your own role, block or delete yourself.');
+      log.unshift({ at: new Date().toISOString(), admin_id: me().id, target_id: t.id, action: b.action === 'reset_password' ? 'reset_password_' + b.mode : b.action, detail: b.role ? { to: b.role, team: b.team || null } : null });
+      if (b.action === 'set_role') { if (b.role === 'team_owner' && !b.team) throw new Error('Choose the team this owner manages.'); t.role = b.role; t.team = b.role === 'team_owner' ? b.team : null; return { ok: true }; }
+      if (b.action === 'delete') { log[0].action = 'delete_user'; log[0].detail = { name: t.full_name, email: t.email }; users.splice(users.indexOf(t), 1); return { ok: true }; }
+      if (b.action === 'block' || b.action === 'unblock') { t.blocked = b.action === 'block'; return { ok: true }; }
+      if (b.action === 'reset_password') { if (b.mode === 'temp') { const p = 'Lcl-' + Math.random().toString(36).slice(2, 8) + '#7A'; pw[t.id] = p; return { ok: true, temp_password: p }; } return { ok: true, sent: true }; }
+      throw new Error('Unknown action.');
+    },
+    async saveMatches(rows) { await wait(); need(me().role === 'admin'); rows.forEach(r => { const i = matches.findIndex(m => m.match_id === r.match_id); i >= 0 ? Object.assign(matches[i], r) : matches.push({ open: true, result: null, ...r }); }); },
+    async deleteMatch(id) { await wait(); const i = matches.findIndex(m => m.match_id === id); if (i >= 0) matches.splice(i, 1); },
+    async saveFantasySettings(v) { await wait(); need(me().role === 'admin'); settings = JSON.parse(JSON.stringify(v)); },
+    async adminLog() { return log.slice(0, 150); },
+    async feed() { const r = await fetch('data/s09.json').catch(() => null); if (!r || !r.ok) throw new Error('The S09 data file isn’t available in this preview.'); return r.json(); },
+    seedFromFeed(f) {
+      if (this._seeded) return; this._seeded = true;
+      const up = f.fixtures.filter(x => x.teams_known && x.start && Date.parse(x.start) > now).slice(0, 3);
+      up.forEach(x => { if (!matches.some(m => m.match_id === x.id)) matches.push({ match_id: x.id, title: 'LCL S09 · ' + x.title, team_a: x.a, team_b: x.b, starts_at: new Date(x.start).toISOString(), open: true, result: null }); });
+      f.results.slice(-3).forEach((r, i) => {
+        const id = r.ids[0]; matches.push({ match_id: id, title: 'LCL S09', team_a: r.a, team_b: r.b, starts_at: new Date(r.date + '+05:30').toISOString(), open: true, result: null });
+        const pl = Object.keys(r.points), top = [...pl].sort((a, b) => r.points[b] - r.points[a]);
+        gp.push({ user_id: 'u-x', match_id: id, pick: r.winner, potm: r.potm, top_bat: r.top_bat[0] || null, top_bowl: top[3] || null });
+        gp.push({ user_id: 'u-owner', match_id: id, pick: i % 2 ? r.a : r.b, potm: top[1], top_bat: top[2], top_bowl: r.top_bowl[0] || null });
+        gf.push({ user_id: 'u-x', match_id: id, players: top.slice(0, 6), captain: top[0], vice: top[1] });
+        gf.push({ user_id: 'u-owner', match_id: id, players: top.slice(2, 8), captain: top[2], vice: top[3] });
+      });
+    },
+    async myPredictions() { return gp.filter(r => r.user_id === me().id).map(r => ({ ...r })); },
+    async savePrediction(r) { await wait(); const m = matches.find(x => x.match_id === r.match_id); need(m && m.open && Date.now() < Date.parse(m.starts_at) && [m.team_a, m.team_b].includes(r.pick)); const i = gp.findIndex(x => x.user_id === me().id && x.match_id === r.match_id); const row = { ...r, user_id: me().id }; i >= 0 ? gp[i] = row : gp.push(row); },
+    async myFantasyMatches() { return gf.filter(r => r.user_id === me().id).map(r => ({ ...r })); },
+    async saveFantasyMatch(r) { await wait(); const m = matches.find(x => x.match_id === r.match_id); need(m && Date.now() < Date.parse(m.starts_at) && new Set(r.players).size === 6 && r.players.includes(r.captain) && r.players.includes(r.vice) && r.captain !== r.vice); const i = gf.findIndex(x => x.user_id === me().id && x.match_id === r.match_id); const row = { ...r, user_id: me().id }; i >= 0 ? gf[i] = row : gf.push(row); },
+    async gamesPredictions() { return gp.filter(r => { const m = matches.find(x => x.match_id === r.match_id); return m && Date.now() >= Date.parse(m.starts_at); }).map(r => ({ ...r, who: r.user_id, name: (users.find(u => u.id === r.user_id)?.full_name || 'Member').split(' ')[0], is_me: r.user_id === me().id })); },
+    async gamesFantasy() { return gf.filter(r => { const m = matches.find(x => x.match_id === r.match_id); return m && Date.now() >= Date.parse(m.starts_at); }).map(r => ({ ...r, who: r.user_id, name: (users.find(u => u.id === r.user_id)?.full_name || 'Member').split(' ')[0], is_me: r.user_id === me().id })); },
+    async siteData() { const r = await fetch('data/league.json').catch(() => null); if (!r || !r.ok) throw new Error('The site data file isn’t available in this preview — this works on the live site.'); return r.json(); }
+  };
+}
+
+// ================================================================ idle auto-logout
+const Idle = {
+  ms: () => Math.max(5, +CFG.idleMinutes || 30) * 60e3, iv: null, warn: null, last: Date.now(),
+  mark() { const n = Date.now(); if (n - Idle.last < 4000 && !Idle.warn) return; Idle.last = n; ls.set('lcl.auth.active', String(n)); if (Idle.warn) { Idle.warn.remove(); Idle.warn = null; } },
+  lastActive() { return Math.max(Idle.last, +(ls.get('lcl.auth.active') || 0)); },
+  start() {
+    this.stop();
+    if (REM.on()) return true; // "Remember me" — no idle sign-out on this device
+    const prev = +(ls.get('lcl.auth.active') || 0);
+    if (prev && Date.now() - prev > this.ms()) { signOut(false, `You were signed out after ${CFG.idleMinutes} minutes without activity.`); return false; }
+    this.last = 0; this.mark();
+    ['pointerdown', 'keydown', 'scroll', 'touchstart', 'mousemove', 'visibilitychange'].forEach(e => addEventListener(e, this.mark, { passive: true }));
+    this.iv = setInterval(() => {
+      const rem = this.ms() - (Date.now() - this.lastActive());
+      if (rem <= 0) { this.stop(); signOut(false, `You were signed out after ${CFG.idleMinutes} minutes without activity.`); }
+      else if (rem <= 60e3) {
+        if (!this.warn) { this.warn = document.createElement('div'); this.warn.className = 'modal'; this.warn.innerHTML = `<div class="glass" role="alertdialog"><h4>Still there?</h4><p class="muted">For your security you’ll be signed out soon.</p><div class="ring" data-left></div><div class="row"><button class="btn gold" type="button">Keep me signed in</button></div></div>`; this.warn.querySelector('button').onclick = () => { Idle.last = 0; Idle.mark(); }; document.body.appendChild(this.warn); }
+        $('[data-left]', this.warn).textContent = Math.ceil(rem / 1000) + 's';
+      }
+    }, 1000);
+    return true;
+  },
+  stop() { clearInterval(this.iv); this.iv = null; if (this.warn) { this.warn.remove(); this.warn = null; } ['pointerdown', 'keydown', 'scroll', 'touchstart', 'mousemove', 'visibilitychange'].forEach(e => removeEventListener(e, this.mark)); }
+};
+
+// ================================================================ app state + boot
+let api; const S = { session: null, profile: null, photo: null, tab: null, recovery: false, entering: false, cache: {} };
+const sitelink = `<a class="sitelink" href="${esc(CFG.siteUrl)}">${ICON.back} Back to LCL site</a>`;
+
+async function boot() {
+  const dots = $('#dots'); for (let i = 0; i < 22; i++) { const d = document.createElement('i'); d.style.left = Math.random() * 100 + '%'; d.style.animationDuration = 9 + Math.random() * 12 + 's'; d.style.animationDelay = -Math.random() * 20 + 's'; dots.appendChild(d); }
+  try { api = CFG.url && CFG.anonKey ? await liveApi() : demoApi(); }
+  catch (e) { app.innerHTML = `<div class="auth"><div class="card glass in"><p class="err on">Couldn’t load the sign-in service. Check your connection and refresh.</p></div></div>`; return; }
+  if (api.mode === 'demo') { const b = document.createElement('div'); b.className = 'demo'; b.textContent = 'DEMO MODE · not connected · nothing is saved'; document.body.appendChild(b); }
+  if (/type=recovery/.test(BOOT_HASH)) S.recovery = true;
+  const hashErr = /error_description=([^&]+)/.exec(BOOT_HASH);
+  if (hashErr) { history.replaceState(null, '', location.pathname); return renderAuth(/otp_expired|expired/i.test(BOOT_HASH) ? 'forgot' : 'login', { msg: /otp_expired|expired/i.test(BOOT_HASH) ? 'This link has expired or was already used. Enter your email to get a new one.' : decodeURIComponent(hashErr[1].replace(/\+/g, ' ')) }); }
+  // Email links (reset password / confirm email) carry ?token_hash=...&type=... — verify them here.
+  // This works even when the link opens in another browser or phone (e.g. inside Gmail).
+  const qs = new URLSearchParams(BOOT_SEARCH), th = qs.get('token_hash'), ty = qs.get('type');
+  let linkMsg = '';
+  if (th && ty && api.verifyLink) {
+    if (ty === 'recovery') S.recovery = true;
+    try { await api.verifyLink(th, ty); }
+    catch (e) { S.recovery = false; linkMsg = ty === 'recovery' ? 'This reset link has expired or was already used. Enter your email to get a new one.' : 'This confirmation link has expired or was already used. Try signing in, or register again.'; }
+    history.replaceState(null, '', location.pathname);
+    if (linkMsg) return renderAuth(ty === 'recovery' ? 'forgot' : 'login', { msg: linkMsg });
+    if (ty !== 'recovery') toast('Email confirmed — welcome to LCL!', 'ok');
+  }
+  // older-style links (?code=...) after asking for a reset on this device
+  if (/[?&]code=/.test(BOOT_SEARCH) && Date.now() - +(ls.get('lcl.recoverAt') || 0) < 3600e3) S.recovery = true;
+  api.onAuth((ev) => {
+    if (ev === 'PASSWORD_RECOVERY') { S.recovery = true; renderAuth('reset'); return; }
+    if (ev === 'SIGNED_OUT') { S.session = S.profile = null; Idle.stop(); return; }
+    if (ev === 'SIGNED_IN' && !S.profile && !S.recovery) enter();
+  });
+  S.session = await api.session();
+  if (S.recovery) return renderAuth('reset');
+  if (S.session) enter(); else renderAuth(location.hash === '#register' ? 'register' : 'login');
+}
+
+async function enter() {
+  if (S.entering) return; S.entering = true;
+  try {
+    S.session = await api.session(); if (!S.session) return renderAuth('login');
+    app.innerHTML = `<div class="auth"><div class="card glass in" style="text-align:center"><div class="brand"><img src="${LOGO}" alt="LCL"></div><p class="muted">Loading your account…</p></div></div>`;
+    let p = null; try { p = await api.profile(); } catch (e) { toast(e.message, 'err'); }
+    if (!p) { await api.logout(); return renderAuth('login', { msg: 'Your account isn’t ready yet. Please try again in a moment.' }); }
+    if (p.blocked) { await api.logout(); return renderAuth('login', { msg: 'This account is blocked. Please contact the LCL admin.' }); }
+    S.profile = p; S.photo = await api.photoUrl(p.photo_path).catch(() => null);
+    if (!p.mobile) return renderAuth('complete');
+    if (!Idle.start()) return;
+    if (p.role === 'admin') syncFixtures(true).catch(() => { });
+    api.touch().catch(() => { });
+    renderDash();
+  } finally { S.entering = false; }
+}
+async function signOut(global, msg) {
+  Idle.stop(); S.profile = null; S.cache = {};
+  try { await api.logout(global); } catch (_) { }
+  renderAuth('login', msg ? { msg } : {});
+}
+
+// ================================================================ auth screens
+function renderAuth(view, opt = {}) {
+  const top = (title, sub) => `<div class="brand"><img src="${LOGO}" alt="LCL"><h1>${title}</h1><p>${sub}</p></div>`;
+  const seg = r => `<div class="seg${r ? ' r' : ''}" role="tablist"><span class="pill"></span><button type="button" role="tab" class="${r ? '' : 'on'}" data-act="go" data-v="login" aria-selected="${!r}">Sign in</button><button type="button" role="tab" class="${r ? 'on' : ''}" data-act="go" data-v="register" aria-selected="${r}">Register</button></div>`;
+  const note = opt.msg ? `<div class="okmsg" style="${/block|signed out|isn’t ready|expired/.test(opt.msg) ? 'background:rgba(251,191,36,.1);border-color:rgba(251,191,36,.4);color:#fde68a' : ''}">${esc(opt.msg)}</div>` : '';
+  const google = CFG.google ? `<div class="or">OR</div><button type="button" class="btn g wide" data-act="google">${ICON.g} Continue with Google</button>` : '';
+  let body = '';
+  if (view === 'login') body = `${top('Welcome back, legend', 'Sign in to vote, build your fantasy XI and more')}${seg(false)}${note}
+    <form data-form="login" novalidate><p class="err" role="alert"></p>${mobileField('mobile', '')}${pwField('password', 'Password')}
+    <div class="links"><label class="check" style="min-height:0;margin:0" title="Untick on a shared phone or computer: you’ll be signed out when the browser closes or after ${esc(CFG.idleMinutes)} minutes idle"><input type="checkbox" name="remember" ${REM.on() ? 'checked' : ''}> <span class="small">Remember me</span></label><button type="button" class="lnk" data-act="go" data-v="forgot">Forgot password?</button></div>
+    <button class="btn gold wide">Sign in</button></form>${google}
+    ${api.mode === 'demo' ? `<p class="faint small" style="margin:16px 0 0;text-align:center">Demo logins (password <b>${api.PW}</b>):<br><button class="lnk" data-act="demo" data-v="+971500000001">Admin</button> · <button class="lnk" data-act="demo" data-v="+971500000002">Team owner</button> · <button class="lnk" data-act="demo" data-v="+971500000003">User</button></p>` : ''}`;
+  if (view === 'register') body = `${top('Join the league', 'Create your free LCL account')}${seg(true)}
+    <form data-form="register" novalidate><p class="err" role="alert"></p>
+    <label class="fld"><span>Full name</span><input name="full_name" autocomplete="name" required minlength="2" maxlength="80" placeholder="As known in LCL"></label>
+    ${mobileField('mobile', '')}
+    <label class="fld"><span>Email</span><input name="email" type="email" autocomplete="email" required maxlength="254" placeholder="you@example.com"></label>
+    ${pwField('password', 'Password', { meter: true, auto: 'new-password' })}${pwField('confirm', 'Confirm password', { auto: 'new-password' })}
+    <p class="faint small" style="margin:-4px 0 16px">Your mobile number and email stay private — only you and LCL admins can see them.</p>
+    <button class="btn gold wide">Create account</button></form>${google}`;
+  if (view === 'forgot') body = `${top('Reset password', 'We’ll email you a secure link to set a new password')}${note}
+    <form data-form="forgot" novalidate><p class="err" role="alert"></p><label class="fld"><span>Email on your account</span><input name="email" type="email" autocomplete="email" required></label>
+    <button class="btn gold wide">Send reset link</button></form><button class="lnk back" data-act="go" data-v="login">← Back to sign in</button>`;
+  if (view === 'sent') body = `${top('Check your inbox', '')}<div class="okmsg">${esc(opt.msg || 'If that email is on an LCL account, a reset link is on its way. It expires in 1 hour.')}</div><button class="btn wide" data-act="go" data-v="login">Back to sign in</button>`;
+  if (view === 'confirm') body = `${top('Almost there', '')}<div class="okmsg">We sent a confirmation link to <b>${esc(opt.email)}</b>. Open it to activate your account, then sign in with your mobile number.</div><button class="btn gold wide" data-act="go" data-v="login">Go to sign in</button>`;
+  if (view === 'reset') body = `${top('New password', 'Choose a strong password you don’t use elsewhere')}
+    <form data-form="reset" novalidate><p class="err" role="alert"></p>${pwField('password', 'New password', { meter: true, auto: 'new-password' })}${pwField('confirm', 'Confirm new password', { auto: 'new-password' })}
+    <button class="btn gold wide">Save new password</button></form>`;
+  if (view === 'complete') body = `${top('One last step', 'Add your mobile number to finish setting up')}
+    <form data-form="complete" novalidate><p class="err" role="alert"></p>
+    <label class="fld"><span>Full name</span><input name="full_name" required minlength="2" maxlength="80" value="${esc(S.profile?.full_name)}"></label>${mobileField('mobile', '')}
+    <button class="btn gold wide">Continue</button></form><button class="lnk back" data-act="logout">Use a different account</button>`;
+  app.innerHTML = `${sitelink}<div class="auth"><div class="card glass in">${body}</div></div>`;
+  const f = $('input:not([type=hidden])', app); if (f && view !== 'login') f.focus({ preventScroll: true });
+}
+
+async function onAuthForm(name, form, btn) {
+  const v = n => (form[n]?.value || '').trim();
+  const mob = () => normMobile(form.mobile_cc?.value, form.mobile?.value);
+  try {
+    if (name === 'login') {
+      const m = mob(); if (!m) return showErr(form, 'Please enter a valid mobile number (pick the right country).');
+      if (!form.password.value) return showErr(form, 'Please enter your password.');
+      REM.set(form.remember ? form.remember.checked : true);
+      busy(btn, true); await api.loginMobile(m, form.password.value); return;
+    }
+    if (name === 'register') {
+      const full = v('full_name'), m = mob(), email = v('email').toLowerCase(), p = form.password.value;
+      if (full.length < 2) return showErr(form, 'Please enter your full name.');
+      if (!m) return showErr(form, 'Please enter a valid mobile number (pick the right country).');
+      if (!okEmail(email)) return showErr(form, 'Please enter a valid email address.');
+      const c = pwCheck(p, { mobile: m }); if (!c.ok) return showErr(form, c.bad || 'Password needs 8+ characters with uppercase, lowercase, a number and a symbol.');
+      if (p !== form.confirm.value) return showErr(form, 'The two passwords don’t match.');
+      busy(btn, true); const r = await api.register({ full_name: full, mobile: m, email, password: p });
+      if (r.confirm) renderAuth('confirm', { email }); return;
+    }
+    if (name === 'forgot') {
+      const email = v('email').toLowerCase(); if (!okEmail(email)) return showErr(form, 'Please enter a valid email address.');
+      busy(btn, true); await api.forgot(email); renderAuth('sent'); return;
+    }
+    if (name === 'reset') {
+      const p = form.password.value, c = pwCheck(p);
+      if (!c.ok) return showErr(form, c.bad || 'Password needs 8+ characters with uppercase, lowercase, a number and a symbol.');
+      if (p !== form.confirm.value) return showErr(form, 'The two passwords don’t match.');
+      busy(btn, true); await api.setPassword(p); S.recovery = false; ls.set('lcl.recoverAt', '0'); history.replaceState(null, '', location.pathname);
+      toast('Password updated. You’re signed in.', 'ok'); enter(); return;
+    }
+    if (name === 'complete') {
+      const m = mob(), full = v('full_name');
+      if (full.length < 2) return showErr(form, 'Please enter your full name.');
+      if (!m) return showErr(form, 'Please enter a valid mobile number (pick the right country).');
+      busy(btn, true); S.profile = await api.updateProfile({ full_name: full, mobile: m }); enter(); return;
+    }
+  } catch (e) { showErr(form, e.message); } finally { busy(btn, false); }
+}
+
+// ================================================================ dashboard shell
+function tabsFor(role) {
+  const t = [['home', 'Home'], ['predict', 'Predictions'], ['fantasy', 'Fantasy'], ['board', 'Leaderboard'], ['top4', 'Top 4 pick'], ['profile', 'Profile'], ['security', 'Security']];
+  if (role === 'team_owner' || role === 'admin') t.splice(0, 0, ['team', role === 'admin' ? 'Teams' : 'My Team'], ['votes', 'Votes']);
+  if (role === 'admin') t.splice(0, 0, ['users', 'Users'], ['approvals', 'Approvals'], ['matches', 'Matches'], ['stats', 'Statistics'], ['log', 'Activity log']);
+  return t;
+}
+function renderDash() {
+  const p = S.profile, tabs = tabsFor(p.role);
+  if (!S.tab && /^#top4/.test(location.hash)) S.tab = 'top4';
+  if (!S.tab || !tabs.some(t => t[0] === S.tab)) S.tab = 'home';
+  const firstUser = tabs.findIndex(t => t[0] === 'predict');
+  app.innerHTML = `<header class="top"><a class="logo" href="${esc(CFG.siteUrl)}" title="Back to LCL site"><img src="${LOGO}" alt=""><b>LCL <em>Account</em></b></a>
+    <div class="who"><span class="chip ${p.role}">${esc(roleName(p.role))}${p.team ? ' · ' + esc(p.team) : ''}</span><span class="nm">${esc(p.full_name)}</span>${avatar(S.photo, p.full_name)}</div>
+    <button class="btn sm" data-act="logout" title="Sign out">Sign out</button></header>
+    <nav class="tabs" role="tablist">${tabs.map((t, i) => `${i === firstUser && i ? '<span class="sep"></span>' : ''}<button role="tab" data-act="tab" data-v="${t[0]}" class="${t[0] === S.tab ? 'on' : ''}" aria-selected="${t[0] === S.tab}">${t[1]}</button>`).join('')}</nav>
+    <main id="view"></main>`;
+  showTab();
+}
+async function showTab() {
+  $$('.tabs button').forEach(b => { const on = b.dataset.v === S.tab; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); if (on) b.scrollIntoView({ inline: 'nearest', block: 'nearest' }); });
+  const v = $('#view'); if (!v) return;
+  v.innerHTML = `<div class="skel" style="margin-top:12px"></div>`;
+  const tab = S.tab;
+  try {
+    const html = await VIEWS[tab]();
+    if (S.tab !== tab) return;
+    v.innerHTML = `<div class="in">${html}</div>`;
+    AFTER[tab]?.();
+  } catch (e) { if (S.tab === tab) v.innerHTML = `<div class="sec glass in"><p class="err on">${esc(e.message)}</p><button class="btn" data-act="tab" data-v="${tab}">Try again</button></div>`; }
+}
+const hero = (t, s) => `<section class="hero glass">${avatar(S.photo, S.profile.full_name)}<div><h2>${t}</h2><p>${s}</p></div></section>`;
+
+// ================================================================ views
+const VIEWS = {}, AFTER = {};
+
+// ================================================================ premium home (fan dashboard)
+// Only real data is shown as numbers. Anything not yet tracked is labelled "Not live yet" or "—".
+const FLAG = { '+971': '🇦🇪', '+91': '🇮🇳', '+966': '🇸🇦', '+974': '🇶🇦', '+968': '🇴🇲', '+973': '🇧🇭', '+965': '🇰🇼', '+92': '🇵🇰', '+94': '🇱🇰', '+880': '🇧🇩', '+977': '🇳🇵', '+44': '🇬🇧', '+1': '🇺🇸', '+61': '🇦🇺' };
+const NOTIF = [['match', 'Match alerts', 'Toss, start and result updates'], ['auction', 'Auction alerts', 'Bids, sold and unsold players'], ['voting', 'Voting results', 'When a vote closes'], ['fixtures', 'Fixture announcements', 'New matches and schedule changes'], ['trophy', 'Trophy ceremony updates', 'Awards and ceremony news']];
+const prefsGet = (k, d) => { try { return JSON.parse(ls.get(k) || 'null') ?? d; } catch (_) { return d; } };
+const followed = () => prefsGet('lcl.follow', []);
+const notifPrefs = () => prefsGet('lcl.notif', {});
+const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const lclId = p => 'LCL-' + String(p.id || '').replace(/-/g, '').slice(0, 8).toUpperCase();
+const pad2 = n => String(Math.max(0, n)).padStart(2, '0');
+const NA = '<span class="v na">Not live</span>';
+const statCard = (ic, val, label) => `<div class="pcard stat"><span class="ic" aria-hidden="true">${ic}</span>${val == null ? NA : `<div class="v" data-count="${val}">0</div>`}<div class="l">${esc(label)}</div></div>`;
+const kv = rows => rows.map(([k, v]) => `<div class="kvl"><span>${k}</span><span>${v}</span></div>`).join('');
+const bar = pct => `<div class="bar"><i data-w="${Math.max(0, Math.min(100, pct))}"></i></div>`;
+
+VIEWS.home = async () => {
+  const p = S.profile;
+  const sess = await api.session().catch(() => null);
+  const [ms, mine, tl, fset, players] = await Promise.all([
+    api.matches(), api.myVotes(), api.tally(), api.fantasySettings().catch(() => ({ open: false })), api.players().catch(() => [])
+  ]);
+  const season = (fset && fset.season) || 'S09';
+  let GS = null; try { GS = await gamesState(true); } catch (_) { }
+  const myFM = GS ? Object.values(GS.FM) : [], myPR = GS ? Object.values(GS.P) : [];
+  const gT = GS ? seasonTotals() : { pred: [], fan: [] }, meP = gT.pred.find(r => r.me), meF = gT.fan.find(r => r.me);
+  const rankP = meP ? gT.pred.indexOf(meP) + 1 : 0, rankF = meF ? gT.fan.indexOf(meF) + 1 : 0;
+  const myF = myFM.length ? myFM : null;
+  let capHits = 0, capN = 0; if (GS) myFM.forEach(r => { const res = GS.ix.result[r.match_id]; if (!res) return; capN++; const pts = res.points, top = Math.max(...r.players.map(id => pts[id] || 0)); if ((pts[r.captain] || 0) === top && top > 0) capHits++; });
+  const now = Date.now();
+  const my = Object.fromEntries(mine.map(v => [v.match_id, v.pick]));
+  const T = {}; tl.forEach(r => { (T[r.match_id] = T[r.match_id] || {})[r.pick] = +r.votes; });
+  const upcoming = ms.filter(m => Date.parse(m.starts_at) > now).sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
+  const next = upcoming[0];
+  const openVote = ms.filter(m => m.open && Date.parse(m.starts_at) > now).slice(0, 6);
+  const done = ms.filter(m => m.result && my[m.match_id]);
+  const correct = GS ? myPR.filter(r => { const res = GS.ix.result[r.match_id]; return res && res.winner === r.pick; }).length : done.filter(m => my[m.match_id] === m.result).length;
+  const votes = GS ? myPR.length : Object.keys(my).length;
+  const earliest = ms.length ? Math.min(...ms.map(m => Date.parse(m.starts_at))) : null;
+  const joined = Date.parse(p.created_at);
+  const cc = splitMobile(p.mobile)[0];
+  const country = (COUNTRIES.find(c => c[0] === cc) || [])[1] || '—';
+  const flag = FLAG[cc] || '🏳️';
+  const verifiedEmail = !!(sess && sess.user && sess.user.email_confirmed_at);
+  const teamList = [...new Set(players.map(x => x.team).filter(Boolean))];
+  const fol = followed(), np = notifPrefs();
+  const earned = {
+    voting: votes >= 5,
+    early: earliest != null && joined < earliest,
+    fantasy: !!myF
+  };
+  const ACH = [
+    ['fantasy', '🧠', 'Fantasy Expert', 'Create a match fantasy team', earned.fantasy],
+    ['auction', '🔨', 'Auction Guru', 'Unlocks with auction activity', false],
+    ['voting', '🗳️', 'Voting Legend', 'Cast 5 or more votes', earned.voting],
+    ['veteran', '🎖️', 'LCL Veteran', 'Unlocks after a second season', false],
+    ['champion', '🏆', 'Champion Supporter', 'Back a championship winner', false],
+    ['early', '🌅', 'Early Bird User', 'Join before the first match', earned.early]
+  ];
+  const cdCard = next ? `<section class="banner wide2" style="grid-column:1/-1">
+      <div class="k">Next LCL match · ${esc(fmtDT(next.starts_at))}</div>
+      <h2>${esc(next.team_a)} <span style="color:var(--gold)">vs</span> ${esc(next.team_b)}</h2>
+      <div class="cd" data-until="${esc(next.starts_at)}">
+        <div><b data-u="d">--</b><small>Days</small></div><div><b data-u="h">--</b><small>Hours</small></div>
+        <div><b data-u="m">--</b><small>Min</small></div><div><b data-u="s">--</b><small>Sec</small></div></div></section>`
+    : `<section class="banner wide2" style="grid-column:1/-1"><div class="k">Next LCL match</div><h2>Fixtures announced soon</h2></section>`;
+
+  const voteCard = m => {
+    const t = T[m.match_id] || {}, total = (t[m.team_a] || 0) + (t[m.team_b] || 0);
+    const pc = k => total ? Math.round((t[k] || 0) / total * 100) : 0;
+    const open = m.open && Date.parse(m.starts_at) > now;
+    const pick = my[m.match_id];
+    return `<div class="vcard"><div class="muted small" style="margin-bottom:10px">${esc(fmtDT(m.starts_at))} · ${open ? '<span style="color:var(--gold)">Voting open</span>' : 'Voting closed'}</div>
+      <div class="vrow">${[m.team_a, m.team_b].map(k => `<button class="vbtn ${pick === k ? 'on' : ''}" data-act="vote" data-m="${esc(m.match_id)}" data-v="${esc(k)}" ${open ? '' : 'disabled'}>${esc(k)}<span class="pc">${pc(k)}% of votes</span></button>`).join('')}</div>
+      ${pick ? `<div class="disabled-note">Your pick: <b style="color:var(--gold)">${esc(pick)}</b>${open ? ' · you can change it until the match starts' : ''}</div>` : ''}</div>`;
+  };
+  const soonCats = ['Best Batsman', 'Best Bowler', 'Best Captain', 'Most Popular Player', 'Team Of The Season'];
+
+  return `
+  <section class="phero in" style="margin:6px 0 16px">
+    <div class="avwrap"><span class="ring"></span>${avatar(S.photo, p.full_name)}</div>
+    <div style="min-width:0">
+      <h1 class="name">${esc(p.full_name)}</h1>
+      <div class="lclid">${esc(lclId(p))}</div>
+      <div class="badges">
+        <span class="bdg ${verifiedEmail ? 'green' : 'dim'}">${verifiedEmail ? '✔ Email verified' : 'Email not verified'}</span>
+        <span class="bdg gold">✔ Mobile on file</span>
+        <span class="bdg">${flag} ${esc(country)}</span>
+        <span class="bdg">${p.team ? '🛡️ ' + esc(p.team) : '🛡️ No team yet'}</span>
+        <span class="chip ${p.role}">${esc(roleName(p.role))}</span>
+      </div>
+    </div>
+    <div class="hero-actions">
+      <button class="btn sm gold" data-act="tab" data-v="profile">Edit profile</button>
+      <button class="btn sm" data-act="tab" data-v="security">Change password</button>
+      <button class="btn sm red" data-act="logout">Log out</button>
+    </div>
+  </section>
+
+  <div class="dash-grid">
+    ${cdCard}
+    <section class="banner" style="grid-column:1/-1;background:linear-gradient(110deg,rgba(255,215,0,.14),#0E1A40 60%)">
+      <div class="k">Current season</div><h2>LCL ${esc(season)}</h2>
+      <p class="muted small" style="margin:6px 0 0">${fset && fset.open ? 'Fantasy entries are open.' : 'Predictions and match fantasy are open for every S09 match.'}</p>
+    </section>
+  </div>
+
+  <h3 class="sec-title" style="font:800 22px/1 var(--disp);letter-spacing:.04em;text-transform:uppercase;margin:24px 0 12px">LCL statistics</h3>
+  <div class="dash-grid three" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+    ${statCard('🗓️', null, 'Seasons participated')}
+    ${statCard('🏏', votes, 'Matches voted')}
+    ${statCard('✅', correct, 'Correct picks')}
+    ${statCard('🧢', myFM.length, 'Fantasy teams created')}
+    ${statCard('🏃', null, 'Runs')}
+    ${statCard('🎯', null, 'Wickets')}
+  </div>
+  <p class="faint small" style="margin:8px 2px 0">Runs, wickets, strike rate, economy and awards appear after your player profile is linked by an LCL admin.</p>
+
+  <div class="dash-grid two" style="margin-top:20px">
+    <section class="pcard"><h3>Profile details</h3><p class="sub">Only you and LCL admins can see your mobile number and email.</p>
+      ${kv([['Full name', esc(p.full_name)], ['Mobile', esc(fmtMobile(p.mobile))], ['Email', esc(p.email || '—')], ['Country', `${flag} ${esc(country)}`], ['Joined', esc(new Date(p.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }))], ['Last active', p.last_seen ? esc(fmtDT(p.last_seen)) : 'Not recorded yet']])}
+      <div class="row" style="margin-top:14px"><button class="btn sm gold" data-act="tab" data-v="profile">Edit profile</button><button class="btn sm" data-act="tab" data-v="security">Change password</button></div>
+    </section>
+
+    <section class="pcard"><h3>Security center</h3><p class="sub">Your account protection at a glance.</p>
+      ${kv([
+        ['Email verification', verifiedEmail ? '<span style="color:#bbf7d0">Verified</span>' : '<span style="color:var(--amber)">Not verified</span>'],
+        ['Mobile number', p.mobile ? '<span style="color:#bbf7d0">On file</span>' : '<span style="color:var(--amber)">Missing</span>'],
+        ['Mobile OTP', '<span class="faint">Not enabled yet</span>'],
+        ['Last login device', '<span class="faint">Not recorded yet</span>'],
+        ['Password strength', '<span class="faint">Checked when you set a password</span>'],
+        ['Two-factor sign-in', '<span class="faint">Coming soon</span>']
+      ])}
+    </section>
+
+    <section class="pcard"><h3>Match fantasy</h3><p class="sub">Pick 6 players before each S09 match. Points are added the day after.</p>
+      ${kv([
+        ['Teams created', `${myFM.length}`],
+        ['Season rank', rankF ? `#${rankF} of ${gT.fan.length}` : '<span class="faint">After your first scored match</span>'],
+        ['Total fantasy points', meF ? `${Math.round(meF.pts * 10) / 10}` : '<span class="faint">0</span>'],
+        ['Best match points', meF ? `${meF.best}` : '<span class="faint">—</span>'],
+        ['Captain was your top scorer', capN ? `${capHits} of ${capN} matches` : '<span class="faint">—</span>']
+      ])}
+      <div class="row" style="margin-top:14px"><button class="btn sm gold" data-act="tab" data-v="fantasy">${myFM.length ? 'Open fantasy' : 'Pick your 6'}</button></div>
+    </section>
+
+    <section class="pcard"><h3>Auction activity <span class="tag soon">Not live</span></h3><p class="sub">Auction tracking opens with the next auction.</p>
+      ${kv([
+        ['Players followed', '<span class="faint">—</span>'],
+        ['Favourite teams', `${fol.length}`],
+        ['Auction prediction points', '<span class="faint">Not live</span>'],
+        ['Prediction ranking', '<span class="faint">—</span>']
+      ])}
+      <p class="disabled-note">Auction is not live right now.</p>
+    </section>
+  </div>
+
+  <section class="pcard wide2" style="margin-top:20px"><h3>Voting center <span class="tag live">${openVote.length ? 'Live' : 'No open votes'}</span></h3>
+    <p class="sub">Vote once per match. Percentages update as votes come in.</p>
+    ${openVote.length ? `<div class="dash-grid two">${openVote.map(voteCard).join('')}</div>` : `<div class="empty" style="padding:18px"><b>No open votes right now</b>Match votes appear here when voting opens.</div>`}
+    <h3 style="margin-top:22px;font-size:18px">Season awards</h3>
+    <div class="dash-grid three" style="grid-template-columns:repeat(auto-fill,minmax(200px,1fr))">
+      ${soonCats.map(c => `<div class="vcard"><b>${esc(c)}</b><p class="disabled-note" style="margin-top:6px">Not open yet</p></div>`).join('')}
+    </div>
+  </section>
+
+  <section class="pcard wide2" style="margin-top:20px"><h3>Achievements</h3><p class="sub">Earned from your real activity. Locked badges show what unlocks them.</p>
+    <div class="ach">${ACH.map(([k, ic, t, d, on]) => `<div class="${on ? 'earned' : ''}"><div class="medal">${ic}</div><b>${esc(t)}</b><small>${on ? 'Earned' : esc(d)}</small></div>`).join('')}</div>
+  </section>
+
+  <div class="dash-grid two" style="margin-top:20px">
+    <section class="pcard"><h3>Wallet &amp; rewards</h3><p class="sub">Points are not active yet. Nothing here can be redeemed.</p>
+      ${kv([['Reward points', '<span class="faint">Not active yet</span>'], ['Votes cast', `${votes}`], ['Correct predictions', `${correct}`], ['Prediction points', meP ? `${meP.pts}${rankP ? ` · rank #${rankP}` : ''}` : '<span class="faint">0</span>']])}
+      <button class="btn wide" style="margin-top:14px" disabled>Redeem rewards · opens later</button>
+    </section>
+
+    <section class="pcard"><h3>Notifications</h3><p class="sub">Preferences are saved on this device. Alerts are not sent yet.</p>
+      ${NOTIF.map(([k, t, d]) => `<label class="srow"><span><b style="font-weight:600">${esc(t)}</b><br><span class="faint small">${esc(d)}</span></span><input type="checkbox" data-act="notif" data-v="${k}" ${np[k] !== false ? 'checked' : ''} aria-label="${esc(t)}"></label>`).join('')}
+    </section>
+  </div>
+
+  <section class="pcard wide2" style="margin-top:20px"><h3>My teams</h3><p class="sub">Follow a team to keep up with it. Follows are saved on this device.</p>
+    ${teamList.length ? `<div class="tlist">${teamList.map(t => { const on = fol.includes(t); return `<div class="tbadge ${on ? 'on' : ''}"><span class="crest">${esc(initials(t))}</span><div style="min-width:0"><b>${esc(t)}</b><small>${on ? 'Following' : 'Not followed'}</small></div>
+      <button class="btn" data-act="follow" data-v="${esc(t)}">${on ? 'Unfollow' : 'Follow'}</button></div>`; }).join('')}</div>` : `<div class="empty" style="padding:18px"><b>No teams yet</b>Teams appear here once the squads are published.</div>`}
+    <p class="faint small" style="margin:12px 0 0"><a href="https://lcl-league.netlify.app">View team stats on the LCL website →</a></p>
+  </section>
+
+  <div class="dash-grid two" style="margin-top:20px">
+    <section class="pcard"><h3>Trophy showcase</h3><p class="sub">Your LCL trophies appear here.</p>
+      <div class="trophies"><div class="trophy"><div class="t">🏆</div><b>Championships</b><small>Not won yet</small></div><div class="trophy"><div class="t">⭐</div><b>MVP awards</b><small>Not won yet</small></div></div>
+    </section>
+    <section class="pcard"><h3>Activity timeline</h3><p class="sub">Your recent LCL activity.</p>
+      <ol class="tl">
+        ${mine.slice(0, 6).map(v => { const m = ms.find(x => x.match_id === v.match_id); return `<li>Picked <b>${esc(v.pick)}</b><small>${m ? esc(`${m.team_a} vs ${m.team_b}`) : 'LCL match'}</small></li>`; }).join('')}
+        <li>Joined LCL<small>${esc(fmtDT(p.created_at))}</small></li>
+      </ol>
+    </section>
+  </div>
+
+  <section class="pcard wide2" style="margin-top:20px"><h3>Latest news</h3><p class="sub">Match reports and league news are published on the LCL site.</p>
+    <a class="btn" href="https://lcl-league.netlify.app#news">Read the latest LCL news →</a></section>
+
+  <section class="pcard wide2" style="margin-top:20px"><h3>Settings</h3><p class="sub">Saved on this device.</p>
+    <div class="dash-grid two">
+      <div>
+        <label class="srow"><span>Dark mode</span><input type="checkbox" checked disabled aria-label="Dark mode (always on)"></label>
+        <label class="srow"><span>Language</span><select class="inp" disabled style="width:auto;min-height:36px;padding:0 10px"><option>English</option></select></label>
+        <label class="srow"><span>Privacy</span><span class="faint small">Mobile and email are private</span></label>
+      </div>
+      <div style="display:flex;flex-direction:column;justify-content:flex-end;gap:10px">
+        <button class="btn" data-act="delinfo">Account deletion</button>
+        <p class="faint small" style="margin:0">Deleting an account is permanent. Contact the LCL admin to start it.</p>
+      </div>
+    </div>
+  </section>
+  ${p.role === 'admin' || p.role === 'team_owner' ? `<p class="faint small" style="margin:18px 0 0;text-align:center">Admin and team tools are in the tabs above.</p>` : ''}`;
+};
+AFTER.home = () => {
+  if (S.cache.cdTimer) clearInterval(S.cache.cdTimer);
+  $$('[data-count]').forEach(el => {
+    const to = +el.dataset.count;
+    if (reduceMotion()) { el.textContent = to.toLocaleString('en-GB'); return; }
+    const t0 = performance.now(), dur = 1100;
+    const step = t => { const k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3); el.textContent = Math.round(to * e).toLocaleString('en-GB'); if (k < 1) requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+  });
+  $$('.pcard .bar i').forEach(i => requestAnimationFrame(() => { i.style.width = i.dataset.w + '%'; }));
+  const cd = $('.cd[data-until]');
+  if (cd) {
+    const until = Date.parse(cd.dataset.until);
+    const tick = () => {
+      if (!document.body.contains(cd)) { clearInterval(S.cache.cdTimer); return; }
+      const d = Math.max(0, until - Date.now());
+      const set = (k, v) => { const x = cd.querySelector(`[data-u="${k}"]`); if (x) x.textContent = pad2(v); };
+      set('d', Math.floor(d / 864e5)); set('h', Math.floor(d % 864e5 / 36e5)); set('m', Math.floor(d % 36e5 / 6e4)); set('s', Math.floor(d % 6e4 / 1e3));
+    };
+    tick(); S.cache.cdTimer = setInterval(tick, 1000);
+  }
+};
+
+// ---- Predictions (everyone)
+VIEWS._predictOld = async () => {
+  const [ms, mine, tl] = await Promise.all([api.matches(), api.myVotes(), api.tally()]);
+  S.cache.ms = ms;
+  const my = Object.fromEntries(mine.map(v => [v.match_id, v.pick]));
+  const T = {}; tl.forEach(r => { (T[r.match_id] = T[r.match_id] || {})[r.pick] = +r.votes; });
+  const done = ms.filter(m => m.result && my[m.match_id]), right = done.filter(m => my[m.match_id] === m.result).length;
+  const first = S.profile.full_name.split(' ')[0];
+  const cards = ms.map(m => matchCard(m, my[m.match_id], T[m.match_id] || {})).join('');
+  return hero(`Hi ${esc(first)}`, done.length ? `Prediction record: <b style="color:var(--gold)">${right}/${done.length}</b> correct` : 'Pick the winner before each match starts — voting locks at the first ball.') +
+    (ms.length ? `<div class="grid">${cards}</div>` : `<div class="sec glass empty"><b>No matches open yet</b>Upcoming fixtures will appear here when voting opens.</div>`);
+};
+function matchCard(m, mine, t, readOnly = false) {
+  const open = m.open && Date.now() < Date.parse(m.starts_at) && !readOnly;
+  const total = (t[m.team_a] || 0) + (t[m.team_b] || 0);
+  const pc = k => total ? Math.round((t[k] || 0) / total * 100) : 0;
+  const showPc = !!mine || !open;
+  const side = k => `<button class="pick${mine === k ? ' me' : ''}${m.result === k ? ' win' : ''}" ${open ? `data-act="vote" data-m="${esc(m.match_id)}" data-v="${esc(k)}"` : 'disabled'} aria-pressed="${mine === k}">${esc(k)}${showPc ? `<span class="pc">${pc(k)}% · ${t[k] || 0} votes</span><i class="bar" style="width:${pc(k)}%"></i>` : ''}</button>`;
+  const state = m.result ? `<span>Result in</span>` : open ? `<span class="live">● ${left(Date.parse(m.starts_at) - Date.now())}</span>` : `<span>Voting closed</span>`;
+  return `<article class="match glass"><div class="meta"><span>${esc(m.title || 'Match')} · ${fmtDT(m.starts_at)}</span>${state}</div>
+    <div class="vs">${side(m.team_a)}<span class="x">VS</span>${side(m.team_b)}</div>
+    ${m.result ? `<p class="res">${esc(m.result)} won${mine ? mine === m.result ? ' — <b style="color:var(--green)">you called it!</b>' : ' — better luck next time' : ''}</p>` : !mine && open ? `<p class="res faint">Tap a team to vote · you can change until the start</p>` : ''}</article>`;
+}
+
+// ================================================================ S09 games: predictions + per-match fantasy + leaderboard
+// Squads, fixtures, results and fantasy points all come from the website (data/s09.json).
+// Supabase only stores each member's picks; scoring is worked out here from the site's scorecards.
+let G = null;
+const GR = () => G.feed.rules;
+async function loadFeed() {
+  if (S.cache.feed && Date.now() - S.cache.feedAt < 5 * 60e3) return S.cache.feed;
+  const f = await api.feed(); S.cache.feed = f; S.cache.feedAt = Date.now();
+  if (api.seedFromFeed) api.seedFromFeed(f);
+  return f;
+}
+function feedIndex(feed) {
+  const team = {}, player = {}, result = {};
+  feed.teams.forEach(t => { team[t.name] = t; t.players.forEach(p => { player[p.id] = { ...p, team: t.name, code: t.code }; }); });
+  feed.results.forEach(r => r.ids.forEach(id => { result[id] = r; }));
+  return { team, player, result };
+}
+const pname = id => (G.ix.player[id] || {}).name || (id ? id.replace(/\b\w/g, c => c.toUpperCase()) : '—');
+const tcode = name => (G.ix.team[name] || {}).code || name;
+function predPoints(row, r) {
+  if (!row || !r) return null; const R = GR().predict, out = { total: 0, parts: [] };
+  const add = (ok, pts, label) => { if (ok) { out.total += pts; out.parts.push(`${label} +${pts}`); } };
+  add(r.winner && row.pick === r.winner, R.winner, 'Winner');
+  add(r.potm && row.potm === r.potm, R.potm, 'Player of the Match');
+  add(row.top_bat && r.top_bat.includes(row.top_bat), R.top_bat, 'Top run scorer');
+  add(row.top_bowl && r.top_bowl.includes(row.top_bowl), R.top_bowl, 'Top wicket taker');
+  return out;
+}
+function fantasyPoints(row, r) {
+  if (!row || !r) return null; const R = GR().fantasy;
+  const each = row.players.map(id => { const base = r.points[id] || 0, m = id === row.captain ? R.captain : id === row.vice ? R.vice : 1; return { id, base, m, pts: Math.round(base * m * 10) / 10 }; });
+  return { total: Math.round(each.reduce((a, x) => a + x.pts, 0) * 10) / 10, each };
+}
+function rulesHtml(kind) {
+  const R = GR();
+  if (kind === 'predict') { const p = R.predict; return `Correct winner <b>${p.winner}</b> · Player of the Match <b>${p.potm}</b> · Top run scorer <b>${p.top_bat}</b> · Top wicket taker <b>${p.top_bowl}</b> points. Ties for top scorer or wickets: everyone tied counts. <b>Points are added the day after each match</b>, when the scorecard is uploaded.`; }
+  const f = R.fantasy;
+  return `<b>${f.run}</b> per run · +${f.four} per four · +${f.six} per six · +${f.r25} for 25+ runs or +${f.r50} for 50+ · <b>${f.wicket}</b> per wicket · +${f.w3} for 3+ wickets · <b>${f.play}</b> for playing.
+    Minus points: duck ${f.duck} · strike rate under ${f.sr_below} (${f.sr_min_balls}+ balls) ${f.sr_pen} · economy ${f.econ.map(([l, p]) => `${l}+ ${p}`).join(', ')} (${f.econ_min_balls}+ balls).
+    Captain ${f.captain}× · vice-captain ${f.vice}×. Pick ${f.size} players, at most ${f.max_one_team} from one team. <b>Points are added the day after each match</b>, when the scorecard is uploaded.`;
+}
+async function gamesState(withBoards) {
+  const feed = await loadFeed();
+  let [ms, mineP, mineF, tl, gp, gf] = await Promise.all([api.matches(), api.myPredictions(), api.myFantasyMatches(), api.tally().catch(() => []),
+    withBoards ? api.gamesPredictions().catch(() => []) : [], withBoards ? api.gamesFantasy().catch(() => []) : []]);
+  const ix = feedIndex(feed), AL = feed.aliases || {};
+  // picks saved under an old player name still count after a name fix
+  const pid = id => !id || ix.player[id] ? id : AL[id] || id;
+  const fixP = r => ({ ...r, potm: pid(r.potm), top_bat: pid(r.top_bat), top_bowl: pid(r.top_bowl) });
+  const fixF = r => ({ ...r, players: r.players.map(pid), captain: pid(r.captain), vice: pid(r.vice) });
+  mineP = mineP.map(fixP); mineF = mineF.map(fixF); gp = gp.map(fixP); gf = gf.map(fixF);
+  const fxById = Object.fromEntries(feed.fixtures.map(f => [f.id, f]));
+  const s9 = ms.filter(m => (fxById[m.match_id] || ix.result[m.match_id]) && realMatch(m));
+  const T = {}; tl.forEach(r => { (T[r.match_id] = T[r.match_id] || {})[r.pick] = +r.votes; });
+  G = { feed, ix, ms: s9, fxById, P: Object.fromEntries(mineP.map(r => [r.match_id, r])), FM: Object.fromEntries(mineF.map(r => [r.match_id, r])), T, gp, gf, draft: G?.draft || {} };
+  return G;
+}
+const isOpen = m => m.open && Date.now() < Date.parse(m.starts_at);
+const PH_TEAM = /winner|loser|table\s*\d|\b\d+(st|nd|rd|th)\b|\btbd\b/i;
+const realMatch = m => !PH_TEAM.test(m.team_a + ' ' + m.team_b);
+const squadOf = m => [m.team_a, m.team_b].map(t => G.ix.team[t]).filter(Boolean);
+function playerOptions(m, sel, empty) {
+  return `<option value="">${empty}</option>` + squadOf(m).map(t => `<optgroup label="${esc(tcase(t.name))}">${t.players.map(p => `<option value="${esc(p.id)}" ${sel === p.id ? 'selected' : ''}>${esc(p.name)}${p.src === 'auction' ? ' (yet to play)' : ''}</option>`).join('')}</optgroup>`).join('');
+}
+function seasonTotals() {
+  const pred = {}, fan = {};
+  const bump = (o, r, pts) => { const x = o[r.who] = o[r.who] || { name: r.name, me: r.is_me, pts: 0, n: 0, best: 0 }; x.pts += pts; x.n++; x.best = Math.max(x.best, pts); };
+  G.gp.forEach(r => { const res = G.ix.result[r.match_id]; if (res) bump(pred, r, predPoints(r, res).total); });
+  G.gf.forEach(r => { const res = G.ix.result[r.match_id]; if (res) bump(fan, r, fantasyPoints(r, res).total); });
+  const rank = o => Object.values(o).sort((a, b) => b.pts - a.pts || b.best - a.best);
+  return { pred: rank(pred), fan: rank(fan) };
+}
+
+// ---- Predictions
+VIEWS.predict = async () => {
+  await gamesState(false);
+  const open = G.ms.filter(isOpen).sort((a, b) => a.starts_at.localeCompare(b.starts_at));
+  const past = G.ms.filter(m => !isOpen(m) && Date.now() >= Date.parse(m.starts_at)).sort((a, b) => b.starts_at.localeCompare(a.starts_at));
+  let mine = 0, n = 0; past.forEach(m => { const p = predPoints(G.P[m.match_id], G.ix.result[m.match_id]); if (p) { mine += p.total; n++; } });
+  return hero('Match predictions · ' + esc(G.feed.season), n ? `Your points: <b style="color:var(--gold)">${mine}</b> from ${n} match${n === 1 ? '' : 'es'}` : 'Pick the winner, Player of the Match, top run scorer and top wicket taker. Picks lock at the start of each match.') +
+    `<section class="sec glass"><p class="small muted" style="margin:0">${rulesHtml('predict')}</p></section>` +
+    (open.length ? `<h3 class="gh">Open now</h3><div class="grid">${open.map(predCard).join('')}</div>` : `<div class="sec glass empty"><b>No matches open right now</b>The next S09 fixtures open here automatically from the website schedule.</div>`) +
+    (past.length ? `<h3 class="gh">Played</h3><div class="grid">${past.map(predPast).join('')}</div>` : '');
+};
+function predCard(m) {
+  const mine = G.P[m.match_id] || {}, d = G.draft[m.match_id] || (G.draft[m.match_id] = { pick: mine.pick || '', potm: mine.potm || '', top_bat: mine.top_bat || '', top_bowl: mine.top_bowl || '' });
+  const t = G.T[m.match_id] || {}, total = (t[m.team_a] || 0) + (t[m.team_b] || 0), pc = k => total ? Math.round((t[k] || 0) / total * 100) : 0;
+  const side = k => `<button class="pick${d.pick === k ? ' me' : ''}" data-act="gpick" data-m="${esc(m.match_id)}" data-v="${esc(k)}" aria-pressed="${d.pick === k}">${esc(tcase(k))}${mine.pick ? `<span class="pc">${pc(k)}% of fans</span><i class="bar" style="width:${pc(k)}%"></i>` : ''}</button>`;
+  const sel = (f, label) => `<label class="fld gsel"><span>${label}</span><select data-g="${f}" data-m="${esc(m.match_id)}">${playerOptions(m, d[f], 'Choose a player')}</select></label>`;
+  const dirty = ['pick', 'potm', 'top_bat', 'top_bowl'].some(k => (d[k] || '') !== (mine[k] || ''));
+  const fx = G.fxById[m.match_id];
+  return `<article class="match glass"><div class="meta"><span>${esc(fx ? fx.title : m.title || 'Match')} · ${fmtDT(m.starts_at)}</span><span class="live">● locks in ${left(Date.parse(m.starts_at) - Date.now())}</span></div>
+    <div class="vs">${side(m.team_a)}<span class="x">VS</span>${side(m.team_b)}</div>
+    <div class="gsels">${sel('potm', 'Player of the Match')}${sel('top_bat', 'Top run scorer')}${sel('top_bowl', 'Top wicket taker')}</div>
+    <div class="row" style="justify-content:space-between;margin-top:10px"><span class="faint small">${mine.pick ? 'Saved — you can change it until the start' : 'Not saved yet'}</span>
+    <button class="btn gold sm" data-act="gsave" data-m="${esc(m.match_id)}" ${d.pick && dirty ? '' : 'disabled'}>${mine.pick ? 'Update picks' : 'Save picks'}</button></div></article>`;
+}
+function predPast(m) {
+  const mine = G.P[m.match_id], r = G.ix.result[m.match_id], pts = predPoints(mine, r);
+  const line = (label, v, ok) => `<div class="kvl"><span>${label}</span><span>${v ? esc(v) : '<span class="faint">—</span>'}${ok == null ? '' : ok ? ' <b style="color:var(--green)">✓</b>' : ' <span class="faint">✗</span>'}</span></div>`;
+  return `<article class="match glass"><div class="meta"><span>${esc(tcode(m.team_a))} v ${esc(tcode(m.team_b))} · ${fmtDT(m.starts_at)}</span><span>${r ? 'Result in' : 'Result coming soon'}</span></div>
+    ${r ? `<p class="res">${esc(r.text || (r.winner ? tcase(r.winner) + ' won' : 'No result'))}</p>` : '<p class="res faint">Scorecard is added the day after the match.</p>'}
+    ${mine ? line('Your winner', tcase(mine.pick), r ? mine.pick === r.winner : null) + line('Player of the Match', mine.potm && pname(mine.potm), r ? mine.potm === r.potm : null) + line('Top run scorer', mine.top_bat && pname(mine.top_bat), r ? r.top_bat.includes(mine.top_bat) : null) + line('Top wicket taker', mine.top_bowl && pname(mine.top_bowl), r ? r.top_bowl.includes(mine.top_bowl) : null)
+      : '<p class="faint small">You didn’t predict this match.</p>'}
+    ${r ? `<p class="small muted" style="margin:8px 0 0">Actual: POTM ${esc(pname(r.potm))} · top scorer ${esc(r.top_bat.map(pname).join(', ') || '—')} · top wickets ${esc(r.top_bowl.map(pname).join(', ') || '—')}</p>` : ''}
+    ${pts ? `<p class="res"><b style="color:var(--gold)">${pts.total} points</b>${pts.parts.length ? ` <span class="faint small">(${esc(pts.parts.join(', '))})</span>` : ''}</p>` : ''}</article>`;
+}
+
+// ---- Fantasy (per match)
+let FX = null;
+VIEWS.fantasy = async () => {
+  await gamesState(true);
+  const open = G.ms.filter(isOpen).sort((a, b) => a.starts_at.localeCompare(b.starts_at));
+  const past = G.ms.filter(m => Date.now() >= Date.parse(m.starts_at) && G.FM[m.match_id]).sort((a, b) => b.starts_at.localeCompare(a.starts_at));
+  const mid = FX && open.some(m => m.match_id === FX.mid) ? FX.mid : open[0]?.match_id;
+  const saved = mid ? G.FM[mid] : null;
+  FX = mid ? { mid, players: [...(saved?.players || [])], c: saved?.captain || '', vc: saved?.vice || '', saved } : null;
+  let tot = 0; past.forEach(m => { const p = fantasyPoints(G.FM[m.match_id], G.ix.result[m.match_id]); if (p) tot += p.total; });
+  tot = Math.round(tot * 10) / 10;
+  const fan = seasonTotals().fan, ri = fan.findIndex(r => r.me);
+  const prev = +(ls.get('lcl.fxpts') || 0); ls.set('lcl.fxpts', String(tot));
+  const fxh = `<section class="fxh glass"><div class="fxh-t"><span class="fxh-k">⭐ LCL ${esc(G.feed.season)} · Match Fantasy</span><b>${esc(S.profile.full_name.split(' ')[0])}’s contest</b></div>
+    <div class="fxh-g"><div><small>Rank</small><b>${ri >= 0 ? '#' + (ri + 1) : '—'}</b><span>${fan.length ? `of ${fan.length}` : 'no scores yet'}</span></div>
+    <div class="fxh-pts${tot > prev ? ' up' : ''}"><small>Season points</small><b data-from="${tot > prev ? prev : tot}" data-to="${tot}">${tot > prev ? prev : tot}</b><span>${past.length} match${past.length === 1 ? '' : 'es'}${tot > prev ? ` · +${Math.round((tot - prev) * 10) / 10} new` : ''}</span></div>
+    <div><small>Captain</small><b id="fxh-c">—</b><span>2× points</span></div><div><small>Vice-captain</small><b id="fxh-vc">—</b><span>1.5× points</span></div>
+    <div><small>Players left to pick</small><b id="fxh-rem">—</b><span id="fxh-m">${open.length ? '' : 'no match open'}</span></div></div></section>`;
+  return fxh +
+    `<section class="sec glass"><p class="small muted" style="margin:0">${rulesHtml('fantasy')}</p></section>` +
+    (open.length ? `<section class="sec glass"><label class="fld" style="max-width:520px;margin:0"><span>Match</span><select data-fxm>${open.map(m => `<option value="${esc(m.match_id)}" ${m.match_id === mid ? 'selected' : ''}>${esc(tcode(m.team_a))} v ${esc(tcode(m.team_b))} · ${fmtDT(m.starts_at)}${G.FM[m.match_id] ? ' · team saved ✓' : ''}</option>`).join('')}</select></label></section><div id="fxm"></div>`
+      : `<div class="sec glass empty"><b>No match open for fantasy right now</b>The next S09 fixtures open here automatically from the website schedule.</div>`) +
+    (past.length ? `<h3 class="gh">Your past teams</h3><div class="grid">${past.map(fxPast).join('')}</div>` : '');
+};
+AFTER.fantasy = () => {
+  if (FX) drawFX();
+  const b = $('.fxh-pts b'); if (b && +b.dataset.to > +b.dataset.from && !reduceMotion()) { const a = +b.dataset.from, z = +b.dataset.to, t0 = performance.now(); const step = t => { const k = Math.min(1, (t - t0) / 1200); b.textContent = Math.round((a + (z - a) * (1 - Math.pow(1 - k, 3))) * 10) / 10; if (k < 1) requestAnimationFrame(step); }; requestAnimationFrame(step); } else if (b) b.textContent = b.dataset.to;
+};
+function drawFX() {
+  const el = $('#fxm'); if (!el || !FX) return;
+  const m = G.ms.find(x => x.match_id === FX.mid), R = GR().fantasy, sq = squadOf(m);
+  const per = t => FX.players.filter(id => G.ix.player[id]?.team === t.name).length;
+  const ready = FX.players.length === R.size && FX.c && FX.vc && FX.c !== FX.vc;
+  const dirty = !FX.saved || JSON.stringify([...FX.players].sort()) !== JSON.stringify([...FX.saved.players].sort()) || FX.c !== FX.saved.captain || FX.vc !== FX.saved.vice;
+  const hc = $('#fxh-c'), hv = $('#fxh-vc'), hr = $('#fxh-rem'), hm = $('#fxh-m');
+  if (hc) hc.textContent = FX.c ? pname(FX.c) : 'Not chosen'; if (hv) hv.textContent = FX.vc ? pname(FX.vc) : 'Not chosen';
+  if (hr) hr.textContent = String(R.size - FX.players.length); if (hm) hm.textContent = `${tcode(m.team_a)} v ${tcode(m.team_b)}`;
+  const recent = id => { const p = G.ix.player[id]; let last = null; G.feed.results.forEach(r => { if (r.points[id] != null && (r.a === p.team || r.b === p.team)) last = r.points[id]; }); return last; };
+  el.innerHTML = `<div class="fbar glass"><span class="count">${FX.players.length}<small>/${R.size}</small></span><span class="muted small">${FX.c ? 'C: ' + esc(pname(FX.c)) : 'Choose a captain'} · ${FX.vc ? 'VC: ' + esc(pname(FX.vc)) : 'and vice-captain'}</span><span class="sp"></span>
+      <span class="live small">● locks in ${left(Date.parse(m.starts_at) - Date.now())}</span><button class="btn gold" data-act="fxsave" ${ready && dirty ? '' : 'disabled'}>${FX.saved ? 'Update team' : 'Save team'}</button></div>
+    <section class="sec glass"><h3>Your ${R.size}</h3><p>Tap C or VC to choose your captain (2×) and vice-captain (1.5×).</p>
+      <div class="xi">${FX.players.length ? FX.players.map(id => `<span class="p">${esc(pname(id))} <span class="faint small">${esc(G.ix.player[id]?.code || '')}</span><button class="cv${FX.c === id ? ' on' : ''}" data-act="fxc" data-v="${esc(id)}" aria-label="Captain">C</button><button class="cv vc${FX.vc === id ? ' on' : ''}" data-act="fxvc" data-v="${esc(id)}" aria-label="Vice-captain">VC</button><button class="cv" data-act="fxpick" data-v="${esc(id)}" aria-label="Remove">✕</button></span>`).join('') : '<p class="faint">No players picked yet.</p>'}</div></section>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr))">${sq.map(t => `<section class="sec glass"><h3>${esc(tcase(t.name))} <span class="faint small">${per(t)}/${R.max_one_team} picked</span></h3>
+      <div class="pool">${t.players.map(p => { const on = FX.players.includes(p.id), lp = recent(p.id);
+        return `<button class="pl${on ? ' on' : ''}" data-act="fxpick" data-v="${esc(p.id)}" aria-pressed="${on}">${p.photo ? `<img class="av" src="${esc(p.photo)}" alt="" loading="lazy" style="width:34px;height:34px">` : ''}<b>${esc(p.name)}${p.captain ? ' <span class="chip admin" style="font-size:10px">C</span>' : ''}</b><span class="faint small">${p.src === 'auction' ? 'Yet to play in S09' : lp != null ? `Last match: ${lp} pts` : ''}</span></button>`; }).join('')}</div></section>`).join('')}</div>`;
+}
+function fxPast(m) {
+  const row = G.FM[m.match_id], r = G.ix.result[m.match_id], pts = fantasyPoints(row, r);
+  return `<article class="match glass"><div class="meta"><span>${esc(tcode(m.team_a))} v ${esc(tcode(m.team_b))} · ${fmtDT(m.starts_at)}</span><span>${pts ? `<b style="color:var(--gold)">${pts.total} pts</b>` : 'Points after the scorecard'}</span></div>
+    <div class="list">${row.players.map(id => { const e = pts && pts.each.find(x => x.id === id), ln = r && r.lines[id];
+      return `<div class="kvl"><span>${esc(pname(id))}${id === row.captain ? ' <span class="chip admin" style="font-size:10px">C</span>' : id === row.vice ? ' <span class="chip" style="font-size:10px">VC</span>' : ''}${ln ? ` <span class="faint small">${ln.r != null ? `${ln.r}(${ln.b})` : ''}${ln.w != null ? ` ${ln.w}/${ln.rc}` : ''}</span>` : ''}</span><span>${e ? `${e.pts}${e.m !== 1 ? ` <span class="faint small">(${e.base}×${e.m})</span>` : ''}` : r ? '<span class="faint">0 · didn’t play</span>' : '—'}</span></div>`; }).join('')}</div></article>`;
+}
+
+// ---- Leaderboard (season)
+VIEWS.board = async () => {
+  await gamesState(true);
+  const { pred, fan } = seasonTotals(), played = G.feed.results.length;
+  const table = (rows, unit) => rows.length ? `<table class="t4-board"><thead><tr><th>#</th><th>Member</th><th>Matches</th><th>Best</th><th>${unit}</th></tr></thead><tbody>${rows.map((r, i) => `<tr class="${r.me ? 'me' : ''}"><td>${i + 1}</td><td>${esc(r.name)}${r.me ? ' <span class="chip">You</span>' : ''}</td><td>${r.n}</td><td>${r.best}</td><td><b>${Math.round(r.pts * 10) / 10}</b></td></tr>`).join('')}</tbody></table>`
+    : '<p class="faint">No scored matches yet. Points appear once the scorecard of a match you picked is on the website.</p>';
+  const meP = pred.findIndex(r => r.me), meF = fan.findIndex(r => r.me);
+  return hero('Leaderboard · ' + esc(G.feed.season), `${played} S09 scorecard${played === 1 ? '' : 's'} on the website${meP >= 0 ? ` · You’re <b style="color:var(--gold)">#${meP + 1}</b> in predictions` : ''}${meF >= 0 ? ` and <b style="color:var(--gold)">#${meF + 1}</b> in fantasy` : ''}`) +
+    `<div class="grid"><section class="sec glass"><h3>🎯 Predictions</h3><p>Season points from match predictions</p>${table(pred, 'Points')}</section>
+     <section class="sec glass"><h3>⭐ Fantasy</h3><p>Season points from match fantasy teams</p>${table(fan, 'Points')}</section></div>
+     <p class="faint small" style="text-align:center">Members are shown by first name. Picks become visible to others once a match starts. Points update when the website adds each scorecard.</p>`;
+};
+
+// ---- admin: keep the voting list in step with the website schedule (runs when an admin signs in)
+async function syncFixtures(quiet) {
+  const feed = await loadFeed(), have = Object.fromEntries((await api.allMatches()).map(m => [m.match_id, m]));
+  const rows = [];
+  feed.fixtures.filter(f => f.teams_known && f.start && Date.parse(f.start) > Date.now()).forEach(f => {
+    const row = { match_id: f.id, title: 'LCL S09 · ' + f.title, team_a: f.a, team_b: f.b, starts_at: new Date(f.start).toISOString() }, h = have[f.id];
+    if (!h) rows.push({ ...row, open: true, result: null });
+    else if (Date.parse(h.starts_at) !== Date.parse(row.starts_at) || h.team_a !== row.team_a || h.team_b !== row.team_b || h.title !== row.title) rows.push({ ...h, ...row });
+  });
+  if (rows.length) await api.saveMatches(rows);
+  if (!quiet || rows.length) toast(rows.length ? `Schedule synced from the website: ${rows.length} match${rows.length === 1 ? '' : 'es'} added or updated` : 'Schedule already up to date', 'ok');
+  return rows.length;
+}
+
+// ---- events for the games
+document.addEventListener('change', e => {
+  const s = e.target.closest && e.target.closest('[data-g]');
+  if (s && G) { const d = G.draft[s.dataset.m]; d[s.dataset.g] = s.value; const b = $(`[data-act=gsave][data-m="${CSS.escape(s.dataset.m)}"]`), mine = G.P[s.dataset.m] || {}; if (b) b.disabled = !(d.pick && ['pick', 'potm', 'top_bat', 'top_bowl'].some(k => (d[k] || '') !== (mine[k] || ''))); return; }
+  const fm = e.target.closest && e.target.closest('[data-fxm]');
+  if (fm && G) { const saved = G.FM[fm.value]; FX = { mid: fm.value, players: [...(saved?.players || [])], c: saved?.captain || '', vc: saved?.vice || '', saved }; drawFX(); }
+});
+async function gamesClick(act, el, v) {
+  if (act === 'gpick') { const d = G.draft[el.dataset.m]; d.pick = v; const card = el.closest('.match'); $$('.pick', card).forEach(b => { const on = b.dataset.v === v; b.classList.toggle('me', on); b.setAttribute('aria-pressed', on); }); const b = $('[data-act=gsave]', card), mine = G.P[el.dataset.m] || {}; b.disabled = !['pick', 'potm', 'top_bat', 'top_bowl'].some(k => (d[k] || '') !== (mine[k] || '')); return true; }
+  if (act === 'gsave') { const m = el.dataset.m, d = G.draft[m]; busy(el, true); await api.savePrediction({ match_id: m, pick: d.pick, potm: d.potm || null, top_bat: d.top_bat || null, top_bowl: d.top_bowl || null }); delete G.draft[m]; toast('Your picks are saved', 'ok'); showTab(); return true; }
+  if (act === 'fxpick') {
+    const R = GR().fantasy, i = FX.players.indexOf(v);
+    if (i >= 0) { FX.players.splice(i, 1); if (FX.c === v) FX.c = ''; if (FX.vc === v) FX.vc = ''; }
+    else if (FX.players.length >= R.size) toast(`You already have ${R.size} players — remove one first.`, 'err');
+    else if (FX.players.filter(id => G.ix.player[id]?.team === G.ix.player[v]?.team).length >= R.max_one_team) toast(`At most ${R.max_one_team} players from one team.`, 'err');
+    else FX.players.push(v);
+    drawFX(); return true;
+  }
+  if (act === 'fxc') { FX.c = v; if (FX.vc === v) FX.vc = ''; drawFX(); return true; }
+  if (act === 'fxvc') { FX.vc = v; if (FX.c === v) FX.c = ''; drawFX(); return true; }
+  if (act === 'fxsave') { busy(el, true); await api.saveFantasyMatch({ match_id: FX.mid, players: FX.players, captain: FX.c, vice: FX.vc }); toast('Your fantasy team is saved', 'ok'); showTab(); return true; }
+  if (act === 'fsync') { busy(el, true); await syncFixtures(false); showTab(); return true; }
+  return false;
+}
+
+// ---- Top 4 prediction league (everyone)
+let T4 = null;
+const tcase = t => String(t || '').toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
+VIEWS.top4 = async () => {
+  const st = await api.top4Settings().catch(() => ({ open: false }));
+  if (!st || !st.season || !(st.teams || []).length) return hero('Top 4 pick', 'The top-4 prediction league isn’t open yet.') + `<div class="sec glass empty"><b>Coming soon</b>Pick the four teams that will finish in the S09 top 4.</div>`;
+  const [mine, board, tally] = await Promise.all([api.myTop4(st.season).catch(() => null), api.top4Board(st.season).catch(() => []), api.top4Tally(st.season).catch(() => [])]);
+  const lockT = Date.parse(st.lock_at), locked = !st.open || !(Date.now() < lockT), res = st.result || [];
+  T4 = { st, picks: mine ? [...mine.picks] : ['', '', '', ''], saved: mine ? [...mine.picks] : null, locked };
+  const lockTxt = isFinite(lockT) ? new Date(lockT).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '';
+  const members = tally[0]?.members || board.length || 0;
+  const tallyHtml = tally.length ? `<div class="t4-tally">${tally.map(r => `<div><span>${esc(tcase(r.team))}</span><i style="--w:${Math.round(r.n / Math.max(1, r.members) * 100)}%"></i><b>${Math.round(r.n / Math.max(1, r.members) * 100)}%</b></div>`).join('')}</div>` : '<p class="faint">No picks yet — be the first.</p>';
+  const boardHtml = board.length ? `<table class="t4-board"><thead><tr><th>#</th><th>Member</th>${locked ? '<th>Top 4</th>' : ''}${res.length ? '<th>Correct</th><th>Exact</th><th>Score</th>' : ''}</tr></thead><tbody>${board.map((r, i) => `<tr class="${r.is_me ? 'me' : ''}"><td>${i + 1}</td><td>${esc(r.name)}${r.is_me ? ' <span class="chip">You</span>' : ''}</td>${locked ? `<td class="small">${(r.picks || []).map((x, k) => `${k + 1}. ${esc(tcase(x))}`).join(' · ')}</td>` : ''}${res.length ? `<td>${r.correct}/4</td><td>${r.exact}</td><td><b>${r.score}</b></td>` : ''}</tr>`).join('')}</tbody></table>` : '<p class="faint">The leaderboard appears once members start picking.</p>';
+  return hero('Top 4 pick · ' + esc(st.season), res.length ? `Final top 4: <b style="color:var(--gold)">${res.map(tcase).map(esc).join(', ')}</b>` : locked ? 'Picks are locked. Scores appear when the league stage ends.' : `Pick the four teams that finish in the top 4, in order. Picks lock <b style="color:var(--gold)">${esc(lockTxt)}</b>.`) +
+    `<div class="grid t4"><section class="sec glass"><h3>${locked ? 'Your top 4' : mine ? 'Your top 4 (you can change it until the lock)' : 'Make your pick'}</h3><div id="t4-form"></div>
+      <p class="faint small" style="margin-top:10px">Scoring: 3 points for each team that finishes in the top 4, +2 more if it’s in the exact position (max 20). Ties go to whoever picked first.</p></section>
+     <section class="sec glass"><h3>${locked ? 'Leaderboard' : `Most-picked teams <span class="faint small">(${members} member${members === 1 ? '' : 's'})</span>`}</h3>${locked ? boardHtml : tallyHtml}
+      ${!locked && board.length ? `<p class="faint small" style="margin-top:10px">Everyone’s picks are revealed when picks lock.</p>` : ''}</section></div>`;
+};
+AFTER.top4 = () => drawTop4();
+function drawTop4() {
+  const el = $('#t4-form'); if (!el || !T4) return;
+  const teams = T4.st.teams || [], ch = T4.picks, dirty = JSON.stringify(ch) !== JSON.stringify(T4.saved), full = ch.every(Boolean) && new Set(ch).size === 4;
+  el.innerHTML = `<ol class="t4-picks">${ch.map((v, i) => `<li><label><span>${['1st', '2nd', '3rd', '4th'][i]}</span><select data-t4="${i}" ${T4.locked ? 'disabled' : ''}><option value="">Choose a team</option>${teams.map(t => `<option value="${esc(t)}" ${v === t ? 'selected' : ''} ${v !== t && ch.includes(t) ? 'disabled' : ''}>${esc(tcase(t))}</option>`).join('')}</select></label></li>`).join('')}</ol>
+    ${T4.locked ? '' : `<button class="btn gold" data-act="t4save" ${full && dirty ? '' : 'disabled'}>${T4.saved ? 'Update my pick' : 'Lock in my top 4'}</button>${T4.saved && !dirty ? ' <span class="faint small">Saved ✓</span>' : ''}`}`;
+}
+document.addEventListener('change', e => { const s = e.target.closest && e.target.closest('[data-t4]'); if (!s || !T4) return; T4.picks[+s.dataset.t4] = s.value; drawTop4(); });
+
+// ---- Fantasy XI (everyone)
+let F = null;
+VIEWS._fantasyOld = async () => {
+  const st = await api.fantasySettings();
+  const mine = st.season ? await api.myFantasy(st.season) : null;
+  F = { st, team_name: mine?.team_name || '', players: [...(mine?.players || [])], c: mine?.captain || '', vc: mine?.vice_captain || '', filter: 'All', q: '', saved: mine };
+  if (!st.open) {
+    const byId = Object.fromEntries((st.pool || []).map(p => [p.id, p]));
+    return hero(esc(st.title || 'LCL Fantasy'), 'Team selection is closed right now.') + `<div class="sec glass empty"><b>${mine ? 'Your XI is locked in' : 'Fantasy opens soon'}</b>${mine ? '' : 'You’ll be able to pick your XI here as soon as the league opens team selection.'}</div>` +
+      (mine ? `<div class="sec glass"><h3>${esc(mine.team_name)}</h3><p>Captain ${esc(byId[mine.captain]?.name || mine.captain)} · Vice-captain ${esc(byId[mine.vice_captain]?.name || mine.vice_captain)}</p><div class="xi">${mine.players.map(id => `<span class="p">${esc(byId[id]?.name || id)}</span>`).join('')}</div></div>` : '');
+  }
+  return hero(esc(st.title || 'LCL Fantasy'), `Pick ${st.size || 11} players, then choose your captain (2× points) and vice-captain (1.5×).`) + `<div id="fx"></div>`;
+};
+
+function drawFantasy() {
+  const st = F.st, size = st.size || 11, pool = st.pool || [], byId = Object.fromEntries(pool.map(p => [p.id, p]));
+  const cats = ['All', ...new Set(pool.map(p => p.cat).filter(Boolean))];
+  const shown = pool.filter(p => (F.filter === 'All' || p.cat === F.filter) && (!F.q || p.name.toLowerCase().includes(F.q.toLowerCase())));
+  const ready = F.players.length === size && F.c && F.vc && F.c !== F.vc && F.team_name.trim().length >= 2;
+  $('#fx').innerHTML = `<div class="fbar glass"><span class="count">${F.players.length}<small>/${size}</small></span><span class="muted small">${F.c ? 'C: ' + esc(byId[F.c]?.name) : 'Choose a captain'} · ${F.vc ? 'VC: ' + esc(byId[F.vc]?.name) : 'and vice-captain'}</span><span class="sp"></span><button class="btn gold" data-act="fsave" ${ready ? '' : 'disabled'}>${F.saved ? 'Update team' : 'Save team'}</button></div>
+    <section class="sec glass"><h3>Your XI</h3><p>Tap C or VC to set your captain and vice-captain.</p>
+      <label class="fld" style="max-width:360px"><span>Team name</span><input name="fteam" maxlength="30" value="${esc(F.team_name)}" placeholder="e.g. Desert Strikers"></label>
+      <div class="xi">${F.players.length ? F.players.map(id => `<span class="p">${esc(byId[id]?.name || id)}<button class="cv${F.c === id ? ' on' : ''}" data-act="fc" data-v="${esc(id)}" aria-label="Captain">C</button><button class="cv vc${F.vc === id ? ' on' : ''}" data-act="fvc" data-v="${esc(id)}" aria-label="Vice-captain">VC</button><button class="cv" data-act="fpick" data-v="${esc(id)}" aria-label="Remove">✕</button></span>`).join('') : '<span class="faint">No players picked yet.</span>'}</div></section>
+    <section class="sec glass"><h3>Player pool</h3><p>${pool.length} players</p>
+      <div class="search"><input class="inp" name="fq" placeholder="Search players…" value="${esc(F.q)}"></div>
+      <div class="filters">${cats.map(c => `<button data-act="ffilter" data-v="${esc(c)}" class="${F.filter === c ? 'on' : ''}">${esc(c)}</button>`).join('')}</div>
+      <div class="pool">${shown.map(p => `<button class="pl${F.players.includes(p.id) ? ' on' : ''}" data-act="fpick" data-v="${esc(p.id)}" aria-pressed="${F.players.includes(p.id)}"><b>${esc(p.name)}</b><span class="row" style="gap:6px">${p.cat ? `<span class="cat ${esc(p.cat)}">${esc(p.cat)}</span>` : ''}<span class="faint small">${esc(p.nat || '')}</span></span></button>`).join('') || '<p class="faint">No players match.</p>'}</div></section>`;
+}
+
+// ---- Profile (everyone)
+VIEWS.profile = async () => {
+  const p = S.profile;
+  return `<section class="sec glass"><h3>Your profile</h3><p>Only you and LCL admins can see your mobile number and email.</p>
+    <div class="photo">${avatar(S.photo, p.full_name)}<div><label class="btn sm blue" style="cursor:pointer">Upload photo<input type="file" accept="image/jpeg,image/png,image/webp" data-act="photo" hidden></label>
+      <p class="faint small" style="margin:8px 0 0">Square crop, up to 512 px. JPG, PNG or WebP.</p></div></div>
+    <form data-form="profile" novalidate style="max-width:520px"><p class="err" role="alert"></p>
+      <label class="fld"><span>Full name</span><input name="full_name" required minlength="2" maxlength="80" value="${esc(p.full_name)}" autocomplete="name"></label>
+      ${mobileField('mobile', p.mobile)}
+      <label class="fld"><span>Email</span><input value="${esc(p.email || '')}" readonly></label>
+      <dl class="kv" style="margin:0 0 18px"><dt>Role</dt><dd><span class="chip ${p.role}">${esc(roleName(p.role))}</span>${p.team ? ` <span class="muted">· ${esc(p.team)}</span>` : ''}</dd><dt>Member since</dt><dd>${new Date(p.created_at).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}</dd></dl>
+      <button class="btn gold">Save changes</button></form></section>`;
+};
+
+// ---- Security (everyone)
+VIEWS.security = async () => {
+  const has = await api.hasPassword();
+  return `<section class="sec glass"><h3>${has ? 'Change password' : 'Set a password'}</h3><p>${has ? 'Use at least 8 characters with uppercase, lowercase, a number and a symbol.' : 'You sign in with Google. Set a password to also sign in with your mobile number.'}</p>
+    <form data-form="password" novalidate style="max-width:440px"><p class="err" role="alert"></p>${has ? pwField('current', 'Current password') : ''}${pwField('password', 'New password', { meter: true, auto: 'new-password' })}${pwField('confirm', 'Confirm new password', { auto: 'new-password' })}
+    <button class="btn gold">${has ? 'Update password' : 'Set password'}</button></form></section>
+    <section class="sec glass"><h3>Sessions</h3><p>${REM.on() ? '“Remember me” is on: you stay signed in on this device until you sign out.' : `“Remember me” is off: you’re signed out when the browser closes or after ${esc(CFG.idleMinutes)} minutes without activity.`}</p>
+    <div class="row"><button class="btn" data-act="logout">Sign out of this device</button><button class="btn red" data-act="logoutall">Sign out of all devices</button></div></section>`;
+};
+
+// ---- Team (owner: own team; admin: any team)
+VIEWS.team = async () => {
+  const p = S.profile, admin = p.role === 'admin';
+  const team = admin ? (S.cache.adminTeam || '') : p.team;
+  if (!admin && !team) return `<div class="sec glass empty"><b>No team assigned yet</b>An LCL admin will link your account to your team.</div>`;
+  const rows = admin && !team ? [] : await api.players(team || undefined);
+  const teams = admin ? await teamNames() : [];
+  const ap = rows.filter(r => r.status === 'approved').length, pe = rows.filter(r => r.status === 'pending').length;
+  const pick = admin ? `<section class="sec glass"><h3>Choose a team</h3><p>Manage any team’s roster as admin.</p><div class="search"><input class="inp" list="teamlist" name="adminteam" value="${esc(team)}" placeholder="Team name, e.g. INDIAA"><button class="btn blue" data-act="adminteam">Open</button></div><datalist id="teamlist">${teams.map(t => `<option value="${esc(t)}">`).join('')}</datalist></section>` : '';
+  if (!team) return pick;
+  return pick + `<section class="hero glass"><span class="av" style="width:64px;height:64px;font-size:22px">${esc(initials(team))}</span><div><h2>${esc(team)}</h2><p>${ap} approved player${ap === 1 ? '' : 's'}${pe ? ` · <span style="color:var(--amber)">${pe} waiting for admin approval</span>` : ''}</p></div></section>
+    <section class="sec glass"><h3>Add a player</h3><p>${admin ? 'Players you add are approved straight away.' : 'New players and changes go to the LCL admin for approval before they count.'}</p>
+      <form data-form="addplayer" class="form2" novalidate><p class="err" role="alert" style="grid-column:1/-1"></p>
+        <label class="fld"><span>Player name</span><input name="player_name" required minlength="2" maxlength="60"></label>
+        <label class="fld"><span>Role</span><select name="role"><option>Batter</option><option>Bowler</option><option>All-rounder</option><option>Wicketkeeper</option></select></label>
+        <label class="fld"><span>Jersey no.</span><input name="jersey" type="number" min="0" max="999" inputmode="numeric"></label>
+        <label class="check"><input type="checkbox" name="is_captain"> Captain</label>
+        <div class="fld"><button class="btn gold wide">Add player</button></div></form></section>
+    <section class="sec glass"><h3>Squad</h3><p>${rows.length} player${rows.length === 1 ? '' : 's'}</p><div class="list">${rows.map(r => playerRow(r, admin)).join('') || '<p class="faint">No players yet.</p>'}</div></section>`;
+};
+const playerRow = (r, admin) => `<div class="item" data-pid="${r.id}"><div class="main"><b>${esc(r.player_name)} ${r.is_captain ? '<span class="chip admin" style="font-size:10px">C</span>' : ''}</b><span class="faint small">${esc(r.role || '—')}${r.jersey != null ? ' · #' + esc(r.jersey) : ''}${admin && !S.cache.adminTeam ? ' · ' + esc(r.team) : ''}</span></div>
+  <span class="chip ${r.status}">${r.status}</span><div class="acts">${admin && r.status !== 'approved' ? `<button class="btn sm" data-act="papprove" data-v="${r.id}">Approve</button>` : ''}${admin && r.status === 'pending' ? `<button class="btn sm red" data-act="preject" data-v="${r.id}">Reject</button>` : ''}<button class="btn sm" data-act="pedit" data-v="${r.id}">Edit</button><button class="btn sm red" data-act="pdel" data-v="${r.id}" aria-label="Remove ${esc(r.player_name)}">Remove</button></div></div>`;
+async function teamNames() {
+  const ms = await api.allMatches().catch(() => []);
+  const us = S.profile.role === 'admin' ? (S.cache.users || await api.users().catch(() => [])) : [];
+  return [...new Set([...ms.flatMap(m => [m.team_a, m.team_b]), ...us.map(u => u.team).filter(Boolean)])].sort();
+}
+
+// ---- Votes (owner: own team's matches; admin: all)
+VIEWS.votes = async () => {
+  const p = S.profile, [ms, tl] = await Promise.all([api.allMatches(), api.tally()]);
+  const T = {}; tl.forEach(r => { (T[r.match_id] = T[r.match_id] || {})[r.pick] = +r.votes; });
+  const now = Date.now(), soon = m => Date.parse(m.starts_at) > now - 3 * 3600e3;
+  const mine = ms.filter(m => realMatch(m) && (p.role === 'admin' || m.team_a === p.team || m.team_b === p.team));
+  const list = mine.filter(soon).sort((a, b) => a.starts_at.localeCompare(b.starts_at)).concat(mine.filter(m => !soon(m)).sort((a, b) => b.starts_at.localeCompare(a.starts_at)));
+  const totalVotes = list.reduce((s, m) => s + Object.values(T[m.match_id] || {}).reduce((a, b) => a + b, 0), 0);
+  const backing = p.team ? list.reduce((s, m) => s + ((T[m.match_id] || {})[p.team] || 0), 0) : 0;
+  return hero('Fan votes', p.team ? `<b style="color:var(--gold)">${backing}</b> of ${totalVotes} votes backed ${esc(p.team)}` : `${totalVotes} votes across ${list.length} matches`) +
+    `<div class="list">${list.map(m => {
+      const t = T[m.match_id] || {}, a = t[m.team_a] || 0, b = t[m.team_b] || 0, n = a + b;
+      return `<div class="item"><div class="main"><b>${m === list[0] && soon(m) ? '<span class="chip admin" style="font-size:10px">NEXT</span> ' : ''}${esc(m.team_a)} vs ${esc(m.team_b)}</b><span class="faint small">${esc(m.title || '')} · ${fmtDT(m.starts_at)}${m.result ? ' · ' + esc(m.result) + ' won' : ''}</span>
+        <div class="tally" style="margin-top:8px" title="${a} vs ${b}"><i style="width:${n ? a / n * 100 : 50}%"></i><i style="width:${n ? b / n * 100 : 50}%"></i></div>
+        <span class="small"><span style="color:var(--gold)">${esc(m.team_a)} ${n ? Math.round(a / n * 100) : 0}%</span> · <span style="color:var(--sky)">${esc(m.team_b)} ${n ? Math.round(b / n * 100) : 0}%</span> · ${n} vote${n === 1 ? '' : 's'}</span></div></div>`;
+    }).join('') || '<div class="sec glass empty"><b>No votes yet</b>Votes appear here once fans start predicting your matches.</div>'}</div>`;
+};
+
+// ---- Admin: users
+VIEWS.users = async () => {
+  const us = S.cache.users = await api.users();
+  const teams = await teamNames();
+  const n = r => us.filter(u => u.role === r).length;
+  return hero('Members', `${us.length} accounts · ${n('admin')} admin · ${n('team_owner')} team owners · ${us.filter(u => u.blocked).length} blocked`) +
+    `<section class="sec glass"><div class="search"><input class="inp" name="uq" placeholder="Search name, mobile or email…" value="${esc(S.cache.uq || '')}"><select class="inp" name="ur" style="flex:0 0 auto;width:auto"><option value="">All roles</option><option value="admin">Admins</option><option value="team_owner">Team owners</option><option value="user">Members</option><option value="blocked">Blocked</option></select></div>
+    <datalist id="teamlist">${teams.map(t => `<option value="${esc(t)}">`).join('')}</datalist><div class="list" id="ulist"></div></section>`;
+};
+AFTER.users = () => { const r = $('[name=ur]'); if (r) r.value = S.cache.ur || ''; drawUsers(); };
+function drawUsers() {
+  const q = (S.cache.uq || '').toLowerCase().replace(/\s/g, ''), r = S.cache.ur || '';
+  const list = (S.cache.users || []).filter(u => (!r || (r === 'blocked' ? u.blocked : u.role === r)) && (!q || [u.full_name, u.mobile, u.email].some(x => String(x || '').toLowerCase().replace(/\s/g, '').includes(q))));
+  const self = S.profile.id;
+  $('#ulist').innerHTML = list.slice(0, 200).map(u => `<div class="item" data-uid="${esc(u.id)}"><span class="av" style="width:42px;height:42px">${esc(initials(u.full_name))}</span>
+    <div class="main"><b>${esc(u.full_name)} ${u.blocked ? '<span class="chip blocked">Blocked</span>' : ''}${u.id === self ? ' <span class="faint small">(you)</span>' : ''}</b><span class="faint small">${esc(fmtMobile(u.mobile))} · ${esc(u.email || '—')}</span></div>
+    <div class="acts">${u.id === self ? `<span class="chip ${u.role}">${esc(roleName(u.role))}</span>` : `<select class="inp" data-role aria-label="Role"><option value="user"${u.role === 'user' ? ' selected' : ''}>Member</option><option value="team_owner"${u.role === 'team_owner' ? ' selected' : ''}>Team owner</option><option value="admin"${u.role === 'admin' ? ' selected' : ''}>Admin</option></select>
+      <input class="inp" data-team list="teamlist" placeholder="Team" value="${esc(u.team || '')}" style="width:120px;${u.role === 'team_owner' ? '' : 'display:none'}" aria-label="Team">
+      <button class="btn sm blue" data-act="urole">Save role</button><button class="btn sm${u.blocked ? '' : ' red'}" data-act="ublock">${u.blocked ? 'Unblock' : 'Block'}</button>`}<button class="btn sm" data-act="ureset">Reset password</button>${u.id === self ? '' : '<button class="btn sm red" data-act="udel">Delete</button>'}</div></div>`).join('') || '<p class="faint">No matching accounts.</p>';
+}
+
+// ---- Admin: approvals
+VIEWS.approvals = async () => {
+  const rows = await api.players();
+  const pend = rows.filter(r => r.status === 'pending');
+  const by = {}; pend.forEach(r => (by[r.team] = by[r.team] || []).push(r));
+  return hero('Roster approvals', pend.length ? `${pend.length} player change${pend.length === 1 ? '' : 's'} waiting` : 'All caught up') +
+    (pend.length ? Object.entries(by).map(([t, rs]) => `<section class="sec glass"><h3>${esc(t)}</h3><p>${rs.length} waiting</p><div class="list">${rs.map(r => playerRow(r, true)).join('')}</div></section>`).join('')
+      : `<div class="sec glass empty"><b>Nothing to approve</b>When team owners add or change players, they’ll show up here.</div>`);
+};
+
+// ---- Admin: matches for voting
+VIEWS.matches = async () => {
+  const ms0 = await api.allMatches(), now = Date.now(), soon = m => Date.parse(m.starts_at) > now - 3 * 3600e3;
+  const ms = ms0.filter(soon).sort((a, b) => a.starts_at.localeCompare(b.starts_at)).concat(ms0.filter(m => !soon(m)).sort((a, b) => b.starts_at.localeCompare(a.starts_at))); S.cache.allms = ms;
+  return hero('Prediction matches', 'Voting closes automatically at the start time (Dubai time).') +
+    `<section class="sec glass"><h3>Website schedule</h3><p>S09 fixtures are copied from the website automatically each time an admin signs in (new matches open for predictions and fantasy; changed times are updated). Playoff matches appear once both teams are known on the website.</p><button class="btn blue" data-act="fsync">Sync from the website now</button></section>
+    <section class="sec glass"><h3>Add a match</h3><form data-form="addmatch" class="form2" novalidate><p class="err" role="alert" style="grid-column:1/-1"></p>
+      <label class="fld"><span>Title</span><input name="title" maxlength="80" placeholder="e.g. Tri Series · Match 4"></label>
+      <label class="fld"><span>Team A</span><input name="team_a" required maxlength="60"></label><label class="fld"><span>Team B</span><input name="team_b" required maxlength="60"></label>
+      <label class="fld"><span>Starts (Dubai)</span><input name="starts_at" type="datetime-local" required></label><div class="fld"><button class="btn gold wide">Add match</button></div></form></section>
+    <section class="sec glass"><h3>All matches</h3><p>${ms.length} total</p><div class="list">${ms.map(m => `<div class="item" data-mid="${esc(m.match_id)}"><div class="main"><b>${esc(m.team_a)} vs ${esc(m.team_b)}</b><span class="faint small">${esc(m.title || m.match_id)}</span></div>
+      <div class="acts"><input class="inp" type="datetime-local" data-start value="${toLocalInput(m.starts_at)}" aria-label="Start time">
+      <select class="inp" data-result aria-label="Result"><option value="">No result</option><option${m.result === m.team_a ? ' selected' : ''}>${esc(m.team_a)}</option><option${m.result === m.team_b ? ' selected' : ''}>${esc(m.team_b)}</option></select>
+      <button class="switch${m.open ? ' on' : ''}" data-act="mopen" role="switch" aria-checked="${m.open}" aria-label="Voting open"></button>
+      <button class="btn sm blue" data-act="msave">Save</button><button class="btn sm red" data-act="mdel">Delete</button></div></div>`).join('') || '<p class="faint">No matches yet — import or add one.</p>'}</div></section>`;
+};
+
+// ---- Admin: fantasy settings
+VIEWS.fset = async () => {
+  const st = S.cache.fset = await api.fantasySettings();
+  return hero('Fantasy setup', st.open ? '<span style="color:var(--green)">● Team selection is OPEN</span>' : 'Team selection is closed') +
+    `<section class="sec glass"><form data-form="fset" novalidate style="max-width:520px"><p class="err" role="alert"></p>
+      <div class="row" style="margin:0 0 16px"><button type="button" class="switch${st.open ? ' on' : ''}" data-act="fopen" role="switch" aria-checked="${!!st.open}" aria-label="Open team selection"></button><span>Allow members to pick and change teams</span></div>
+      <label class="fld"><span>Title</span><input name="title" maxlength="60" value="${esc(st.title || '')}"></label>
+      <div class="form2"><label class="fld"><span>Season</span><input name="season" maxlength="10" value="${esc(st.season || 'S09')}"></label><label class="fld"><span>Players per team</span><input name="size" type="number" min="5" max="15" value="${esc(st.size || 11)}"></label></div>
+      <p class="muted small">Player pool: <b>${(st.pool || []).length}</b> players. <button type="button" class="lnk" data-act="syncpool">Copy the pool from the site’s fantasy list</button></p>
+      <button class="btn gold">Save settings</button></form></section>`;
+};
+
+// ---- Admin: registration statistics
+VIEWS.stats = async () => {
+  const us = S.cache.users = await api.users();
+  const now = Date.now(), D = 864e5, dkey = t => new Date(t).toLocaleDateString('en-CA', { timeZone: 'Asia/Dubai' });
+  const age = u => now - Date.parse(u.created_at), seen = u => u.last_seen ? now - Date.parse(u.last_seen) : Infinity;
+  const cnt = f => us.filter(f).length;
+  const kpi = [['Total accounts', us.length], ['New in last 7 days', cnt(u => age(u) < 7 * D)], ['New in last 30 days', cnt(u => age(u) < 30 * D)], ['Active in last 7 days', cnt(u => seen(u) < 7 * D)], ['Never signed in again', cnt(u => !u.last_seen)], ['Blocked', cnt(u => u.blocked)]];
+  const days = Array.from({ length: 30 }, (_, i) => dkey(now - (29 - i) * D)), per = Object.fromEntries(days.map(d => [d, 0]));
+  us.forEach(u => { const k = dkey(u.created_at); if (k in per) per[k]++; });
+  const mx = Math.max(1, ...Object.values(per));
+  const bars = days.map(d => { const n = per[d], lbl = new Date(d + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }); return `<div title="${lbl}: ${n} new account${n === 1 ? '' : 's'}" style="flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:4px;min-width:0"><small class="faint" style="font-size:10px">${n || ''}</small><i style="display:block;width:100%;max-width:18px;height:${n ? Math.max(4, n / mx * 120) : 2}px;border-radius:4px 4px 0 0;background:${n ? 'var(--gold)' : 'rgba(255,255,255,.12)'}"></i></div>`; }).join('');
+  const grp = (f) => { const m = {}; us.forEach(u => { const k = f(u); m[k] = (m[k] || 0) + 1; }); return Object.entries(m).sort((a, b) => b[1] - a[1]); };
+  const ctry = grp(u => { const cc = splitMobile(u.mobile)[0]; return `${FLAG[cc] || '🏳️'} ${(COUNTRIES.find(c => c[0] === cc) || [])[1] || 'Other / not set'}`; });
+  const roles = grp(u => roleName(u.role));
+  const months = Array.from({ length: 6 }, (_, i) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - (5 - i)); return d.toISOString().slice(0, 7); });
+  const pm = Object.fromEntries(months.map(m => [m, 0])); us.forEach(u => { const k = String(u.created_at).slice(0, 7); if (k in pm) pm[k]++; });
+  const table = (rows, head) => `<div class="list">${rows.map(([k, n]) => `<div class="item" style="padding:10px 12px"><div class="main"><b style="font-weight:600">${esc(k)}</b><i style="display:block;height:6px;border-radius:3px;margin-top:6px;background:var(--gold);opacity:.75;width:${us.length && n ? Math.max(2, n / us.length * 100) : 0}%"></i></div><span style="font-variant-numeric:tabular-nums"><b>${n}</b> <span class="faint small">${us.length ? Math.round(n / us.length * 100) : 0}%</span></span></div>`).join('') || `<p class="faint">No ${head} yet.</p>`}</div>`;
+  return hero('Registration statistics', `${us.length} accounts · updated ${fmtDT(new Date().toISOString())}`) +
+    `<section class="sec glass"><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px">${kpi.map(([l, v]) => `<div class="stat glass" style="padding:14px 16px;border-radius:14px"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('')}</div></section>
+    <section class="sec glass"><h3>New accounts per day</h3><p>Last 30 days (Dubai time) · ${Object.values(per).reduce((a, b) => a + b, 0)} in total. Hover a bar for the date.</p><div style="display:flex;align-items:flex-end;gap:3px;height:150px;padding-top:6px;border-bottom:1px solid rgba(255,255,255,.15)">${bars}</div><div class="faint small" style="display:flex;justify-content:space-between;margin-top:6px"><span>${new Date(days[0] + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</span><span>Today</span></div></section>
+    <section class="sec glass"><h3>By month</h3><p>Last 6 months</p>${table(months.map(m => [new Date(m + '-15').toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }), pm[m]]), 'sign-ups')}</section>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px"><section class="sec glass"><h3>By country</h3><p>From the mobile number’s country code</p>${table(ctry, 'accounts')}</section>
+    <section class="sec glass"><h3>By role</h3><p>Admins, team owners and members</p>${table(roles, 'accounts')}</section></div>`;
+};
+
+// ---- Admin: activity log
+VIEWS.log = async () => {
+  const [lg, us] = await Promise.all([api.adminLog(), S.cache.users ? S.cache.users : api.users()]);
+  const nm = Object.fromEntries(us.map(u => [u.id, u.full_name]));
+  const label = { set_role: 'changed role', block: 'blocked', unblock: 'unblocked', reset_password_email: 'sent a reset email to', reset_password_temp: 'set a temporary password for', delete_user: 'deleted the account of' };
+  return hero('Activity log', 'Every admin action on accounts') + `<section class="sec glass"><div class="list">${lg.map(l => `<div class="item"><div class="main"><b>${esc(nm[l.admin_id] || 'Admin')} ${esc(label[l.action] || l.action)} ${esc(nm[l.target_id] || l.detail?.name || 'a user')}</b><span class="faint small">${fmtDT(l.at)}${l.detail?.to ? ' · now ' + esc(roleName(l.detail.to)) + (l.detail.team ? ' (' + esc(l.detail.team) + ')' : '') : ''}</span></div></div>`).join('') || '<p class="faint">No admin actions yet.</p>'}</div></section>`;
+};
+
+// ================================================================ events
+app.addEventListener('input', e => {
+  const t = e.target;
+  if (t.type === 'password') meter(t);
+  if (t.name === 'fteam' && F) { F.team_name = t.value; const b = $('[data-act=fsave]'); if (b) b.disabled = !(F.players.length === (F.st.size || 11) && F.c && F.vc && F.c !== F.vc && F.team_name.trim().length >= 2); }
+  if (t.name === 'fq' && F) { F.q = t.value; const pos = t.selectionStart; drawFantasy(); const n = $('[name=fq]'); n.focus(); n.setSelectionRange(pos, pos); }
+  if (t.name === 'uq') { S.cache.uq = t.value; drawUsers(); }
+});
+app.addEventListener('change', async e => {
+  const t = e.target;
+  if (t.name === 'ur') { S.cache.ur = t.value; drawUsers(); }
+  if (t.matches('[data-role]')) { const team = t.closest('.item').querySelector('[data-team]'); team.style.display = t.value === 'team_owner' ? '' : 'none'; if (t.value === 'team_owner') team.focus(); }
+  if (t.matches('[data-act=photo]') && t.files[0]) {
+    const lab = t.closest('label'); lab.classList.add('busy');
+    try { const blob = await shrink(t.files[0]); const path = await api.uploadPhoto(blob); S.profile.photo_path = path; S.photo = await api.photoUrl(path); toast('Photo updated', 'ok'); renderDash(); }
+    catch (err) { toast(err.message || 'Upload failed', 'err'); } finally { t.value = ''; }
+  }
+});
+app.addEventListener('submit', async e => {
+  e.preventDefault();
+  const form = e.target, name = form.dataset.form, btn = $('button:not([type=button])', form) || e.submitter;
+  if (['login', 'register', 'forgot', 'reset', 'complete'].includes(name)) return onAuthForm(name, form, btn);
+  const v = n => (form[n]?.value || '').trim();
+  try {
+    if (name === 'profile') {
+      const full = v('full_name'), m = normMobile(form.mobile_cc.value, form.mobile.value);
+      if (full.length < 2) return showErr(form, 'Please enter your full name.');
+      if (!m) return showErr(form, 'Please enter a valid mobile number (pick the right country).');
+      busy(btn, true); S.profile = await api.updateProfile({ full_name: full, mobile: m }); toast('Profile saved', 'ok'); renderDash(); return;
+    }
+    if (name === 'password') {
+      const p = form.password.value, c = pwCheck(p, { mobile: S.profile.mobile });
+      if (form.current && !form.current.value) return showErr(form, 'Enter your current password.');
+      if (!c.ok) return showErr(form, c.bad || 'Password needs 8+ characters with uppercase, lowercase, a number and a symbol.');
+      if (p !== form.confirm.value) return showErr(form, 'The two new passwords don’t match.');
+      busy(btn, true); await api.changePassword(form.current?.value || '', p); form.reset(); meter(form.password); toast('Password updated', 'ok'); return;
+    }
+    if (name === 'addplayer') {
+      const nm = v('player_name'); if (nm.length < 2) return showErr(form, 'Enter the player’s name.');
+      const team = S.profile.role === 'admin' ? S.cache.adminTeam : S.profile.team, j = v('jersey');
+      busy(btn, true); await api.addPlayer({ team, player_name: nm, role: form.role.value, jersey: j === '' ? null : +j, is_captain: form.is_captain.checked, ...(S.profile.role === 'admin' ? { status: 'approved' } : {}) });
+      toast(S.profile.role === 'admin' ? 'Player added' : 'Player sent for approval', 'ok'); showTab(); return;
+    }
+    if (name === 'addmatch') {
+      const a = v('team_a'), b = v('team_b'), s = v('starts_at');
+      if (!a || !b || a === b) return showErr(form, 'Enter two different teams.');
+      if (!s) return showErr(form, 'Choose the start time.');
+      busy(btn, true); await api.saveMatches([{ match_id: 'm-' + Date.now().toString(36), title: v('title') || null, team_a: a, team_b: b, starts_at: fromLocalInput(s), open: true }]);
+      toast('Match added', 'ok'); showTab(); return;
+    }
+    if (name === 'fset') {
+      const st = { ...S.cache.fset, title: v('title'), season: v('season') || 'S09', size: Math.min(15, Math.max(5, +v('size') || 11)) };
+      busy(btn, true); await api.saveFantasySettings(st); toast('Fantasy settings saved', 'ok'); showTab(); return;
+    }
+  } catch (err) { showErr(form, err.message); } finally { busy(btn, false); }
+});
+
+app.addEventListener('click', async e => {
+  const el = e.target.closest('[data-act]'); if (!el || el.matches('input[type=file]')) return;
+  const act = el.dataset.act, v = el.dataset.v;
+  if (act === 'eye') { const i = el.previousElementSibling; const show = i.type === 'password'; i.type = show ? 'text' : 'password'; el.setAttribute('aria-label', show ? 'Hide password' : 'Show password'); el.style.color = show ? 'var(--gold)' : ''; return; }
+  if (act === 'go') { history.replaceState(null, '', v === 'register' ? '#register' : location.pathname); return renderAuth(v); }
+  if (act === 'demo') { renderAuth('login'); const f = $('[data-form=login]'); f.mobile_cc.value = '+971'; f.mobile.value = v.slice(4); f.password.value = api.PW; return; }
+  if (act === 'google') { const rb = $('[name=remember]'); if (rb) REM.set(rb.checked); busy(el, true); try { await api.loginGoogle(); } catch (err) { toast(err.message, 'err'); busy(el, false); } return; }
+  if (act === 'logout') return signOut(false);
+  if (act === 'logoutall') { if (await confirmBox('Sign out everywhere?', 'You’ll be signed out on every phone and computer, including this one.', 'Sign out all', 'red')) signOut(true, 'You’ve been signed out of all devices.'); return; }
+  if (act === 'tab') { S.tab = v; window.scrollTo({ top: 0, behavior: 'smooth' }); return showTab(); }
+  if (act === 'follow') {
+    const f = followed(), i = f.indexOf(v);
+    if (i >= 0) f.splice(i, 1); else f.push(v);
+    ls.set('lcl.follow', JSON.stringify(f)); toast(i >= 0 ? `Unfollowed ${v}` : `Following ${v}`, 'ok'); return showTab();
+  }
+  if (act === 'notif') { const np = notifPrefs(); np[v] = el.checked; ls.set('lcl.notif', JSON.stringify(np)); return; }
+  if (act === 'delinfo') { return modal(`<h4>Delete your account?</h4><p class="muted">Deleting your LCL account is permanent and removes your votes and fantasy entries. To start it, contact the LCL admin. Nothing is deleted from here.</p><div class="row"><button class="btn gold" data-v="">Close</button></div>`); }
+
+  try {
+    if (await gamesClick(act, el, v)) return;
+    // predictions
+    if (act === 'vote') {
+      $$(`[data-m="${CSS.escape(el.dataset.m)}"]`).forEach(b => b.disabled = true);
+      await api.vote(el.dataset.m, v); toast(`You picked ${v}`, 'ok'); return showTab();
+    }
+    if (act === 't4save') { busy(el, true); await api.saveTop4(T4.st.season, T4.picks); toast('Your top 4 is saved!', 'ok'); return showTab(); }
+    // fantasy
+    if (act === 'fpick') { const i = F.players.indexOf(v); if (i >= 0) { F.players.splice(i, 1); if (F.c === v) F.c = ''; if (F.vc === v) F.vc = ''; } else if (F.players.length < (F.st.size || 11)) F.players.push(v); else toast(`You already have ${F.st.size || 11} players — remove one first.`, 'err'); return drawFantasy(); }
+    if (act === 'fc') { F.c = v; if (F.vc === v) F.vc = ''; return drawFantasy(); }
+    if (act === 'fvc') { F.vc = v; if (F.c === v) F.c = ''; return drawFantasy(); }
+    if (act === 'ffilter') { F.filter = v; return drawFantasy(); }
+    if (act === 'fsave') { busy(el, true); await api.saveFantasy({ season: F.st.season, team_name: F.team_name.trim(), players: F.players, captain: F.c, vice_captain: F.vc }); toast('Your XI is saved!', 'ok'); return showTab(); }
+    // team / players
+    if (act === 'adminteam') { S.cache.adminTeam = ($('[name=adminteam]').value || '').trim(); return showTab(); }
+    if (act === 'papprove' || act === 'preject') { busy(el, true); await api.updatePlayer(+v, { status: act === 'papprove' ? 'approved' : 'rejected' }); toast(act === 'papprove' ? 'Approved' : 'Rejected', 'ok'); return showTab(); }
+    if (act === 'pdel') { if (!await confirmBox('Remove player?', 'This removes the player from the squad list.', 'Remove', 'red')) return; await api.removePlayer(+v); toast('Player removed', 'ok'); return showTab(); }
+    if (act === 'pedit') {
+      const item = el.closest('.item'), name = $('b', item).firstChild.textContent.trim();
+      const r = await modal(`<h4>Edit player</h4><form data-x><label class="fld"><span>Name</span><input name="n" value="${esc(name)}" maxlength="60"></label><label class="fld"><span>Role</span><select name="r"><option>Batter</option><option>Bowler</option><option>All-rounder</option><option>Wicketkeeper</option></select></label><label class="fld"><span>Jersey</span><input name="j" type="number" min="0" max="999"></label><label class="check"><input type="checkbox" name="c"> Captain</label></form><div class="row"><button class="btn" data-v="">Cancel</button><button class="btn gold" data-v="save">Save</button></div>`);
+      return r; // handled by modal hook below
+    }
+    // admin users
+    if (act === 'urole' || act === 'ublock' || act === 'ureset' || act === 'udel') {
+      const item = el.closest('.item'), id = item.dataset.uid, u = S.cache.users.find(x => x.id === id);
+      if (act === 'urole') {
+        const role = $('[data-role]', item).value, team = ($('[data-team]', item).value || '').trim();
+        if (role === 'team_owner' && !team) { toast('Type the team this owner manages.', 'err'); $('[data-team]', item).focus(); return; }
+        if (role === 'admin' && u.role !== 'admin' && !await confirmBox('Make admin?', `${u.full_name} will be able to manage every account, block users and reset passwords.`, 'Make admin')) return;
+        busy(el, true); await api.admin({ action: 'set_role', user_id: id, role, team }); toast('Role saved', 'ok');
+      }
+      if (act === 'ublock') {
+        const block = !u.blocked;
+        if (block && !await confirmBox('Block this account?', `${u.full_name} will be signed out everywhere and can’t sign in until unblocked.`, 'Block', 'red')) return;
+        busy(el, true); await api.admin({ action: block ? 'block' : 'unblock', user_id: id }); toast(block ? 'Account blocked' : 'Account unblocked', 'ok');
+      }
+      if (act === 'udel') {
+        const ok = await modal(`<h4>Delete this account?</h4><p class="muted"><b>${esc(u.full_name)}</b> (${esc(u.email || fmtMobile(u.mobile))}) will be removed for good, with their profile, photo, votes, Top 4 pick and fantasy team. This can’t be undone. If you only want to stop them signing in, use <b>Block</b> instead.</p><label class="fld"><span>Type DELETE to confirm</span><input data-delok autocomplete="off" placeholder="DELETE"></label><div class="row"><button class="btn" data-v="">Cancel</button><button class="btn red" data-v="go">Delete account</button></div>`, { check: b => b.dataset.v !== 'go' || ($('[data-delok]')?.value || '').trim() === 'DELETE' });
+        if (ok !== 'go') return;
+        busy(el, true); await api.admin({ action: 'delete', user_id: id });
+        S.cache.users = S.cache.users.filter(x => x.id !== id); toast('Account deleted', 'ok'); return drawUsers();
+      }
+      if (act === 'ureset') {
+        const mode = await modal(`<h4>Reset password</h4><p class="muted">For ${esc(u.full_name)}</p><div class="list"><button class="btn wide" data-v="email">Email them a reset link</button><button class="btn wide" data-v="temp">Create a temporary password</button></div><div class="row"><button class="btn" data-v="">Cancel</button></div>`);
+        if (!mode) return;
+        const r = await api.admin({ action: 'reset_password', user_id: id, mode });
+        if (r.temp_password) { const c = await modal(`<h4>Temporary password</h4><p class="muted">Share it with ${esc(u.full_name)} privately. It won’t be shown again — ask them to change it after signing in.</p><div class="code">${esc(r.temp_password)}</div><div class="row"><button class="btn" data-v="">Close</button><button class="btn gold" data-v="copy">Copy &amp; close</button></div>`); if (c === 'copy') navigator.clipboard?.writeText(r.temp_password).then(() => toast('Copied', 'ok'), () => { }); }
+        else toast('Reset link sent to their email', 'ok');
+        return;
+      }
+      return showTab();
+    }
+    // admin matches
+    if (act === 'mopen') { el.classList.toggle('on'); el.setAttribute('aria-checked', el.classList.contains('on')); return; }
+    if (act === 'msave') {
+      const item = el.closest('.item'), m = S.cache.allms.find(x => x.match_id === item.dataset.mid), s = $('[data-start]', item).value;
+      busy(el, true); await api.saveMatches([{ ...m, starts_at: s ? fromLocalInput(s) : m.starts_at, result: $('[data-result]', item).value || null, open: $('[data-act=mopen]', item).classList.contains('on') }]);
+      toast('Match saved', 'ok'); return showTab();
+    }
+    if (act === 'mdel') { if (!await confirmBox('Delete match?', 'This also deletes every vote on it.', 'Delete', 'red')) return; await api.deleteMatch(el.closest('.item').dataset.mid); toast('Match deleted', 'ok'); return showTab(); }
+    if (act === 'import') {
+      busy(el, true); const d = await api.siteData();
+      const rows = (d.fixtures || []).map(f => {
+        const t = /^(\d{1,2}):(\d{2})\s*([AP]M)$/i.exec(String(f.time || '').trim()); if (!t || !f.date || !f.a || !f.b) return null;
+        let h = +t[1] % 12; if (/pm/i.test(t[3])) h += 12;
+        return { match_id: f.id, title: [f.tournament, f.title].filter(Boolean).join(' · '), team_a: f.a, team_b: f.b, starts_at: new Date(`${f.date}T${String(h).padStart(2, '0')}:${t[2]}:00+05:30`).toISOString() };
+      }).filter(r => r && Date.parse(r.starts_at) > Date.now());
+      const known = new Set((S.cache.allms || []).map(m => m.match_id));
+      const fresh = rows.filter(r => !known.has(r.match_id)).map(r => ({ ...r, open: true }));
+      const upd = rows.filter(r => known.has(r.match_id));
+      if (rows.length) await api.saveMatches([...fresh, ...upd]);
+      toast(rows.length ? `${fresh.length} new, ${upd.length} updated` : 'No upcoming fixtures found in the site schedule', rows.length ? 'ok' : 'err'); return showTab();
+    }
+    // admin fantasy
+    if (act === 'fopen') { el.classList.toggle('on'); S.cache.fset.open = el.classList.contains('on'); el.setAttribute('aria-checked', S.cache.fset.open); return; }
+    if (act === 'syncpool') {
+      const d = await api.siteData(), pool = (d.config?.fantasy?.pool || []).map(p => ({ id: p.id, name: p.name, cat: p.cat || '', nat: p.nat || '' }));
+      if (!pool.length) return toast('The site has no fantasy player list yet.', 'err');
+      S.cache.fset.pool = pool; await api.saveFantasySettings(S.cache.fset); toast(`Player pool updated: ${pool.length} players`, 'ok'); return showTab();
+    }
+  } catch (err) { toast(err.message, 'err'); busy(el, false); }
+});
+
+// edit-player modal: prefill + save (kept separate so the modal can read the row it came from)
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-act=pedit]'); if (!b) return;
+  await new Promise(r => setTimeout(r, 0));
+  const m = $('.modal form[data-x]'); if (!m) return;
+  const rows = await api.players(S.profile.role === 'admin' ? undefined : S.profile.team).catch(() => []);
+  const r = rows.find(x => x.id === +b.dataset.v); if (!r) return;
+  m.n.value = r.player_name; m.r.value = r.role || 'Batter'; m.j.value = r.jersey ?? ''; m.c.checked = !!r.is_captain;
+  const saveBtn = $('.modal [data-v=save]');
+  saveBtn.addEventListener('click', async () => {
+    const nm = m.n.value.trim(); if (nm.length < 2) return toast('Enter the player’s name.', 'err');
+    try { await api.updatePlayer(r.id, { player_name: nm, role: m.r.value, jersey: m.j.value === '' ? null : +m.j.value, is_captain: m.c.checked }); toast(S.profile.role === 'admin' ? 'Player updated' : 'Change sent for approval', 'ok'); showTab(); }
+    catch (err) { toast(err.message, 'err'); }
+  }, { capture: true, once: true });
+}, true);
+
+boot();

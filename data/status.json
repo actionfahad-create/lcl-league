@@ -1,0 +1,1454 @@
+{
+ "updated": "2026-12-04T18:12:51.565541Z",
+ "fixtures": [
+  {
+   "id": "s-2026-11-05-indiaa-irelandd",
+   "date": "2026-11-05",
+   "time": "8:00 PM",
+   "tournament": "TRI SERIES 2026",
+   "title": "Match 1",
+   "a": "INDIAA",
+   "b": "IRELANDD"
+  },
+  {
+   "id": "s-2026-11-10-sri-lankaa-irelandd",
+   "date": "2026-11-10",
+   "time": "8:00 PM",
+   "tournament": "TRI SERIES 2026",
+   "title": "Match 2",
+   "a": "SRI LANKAA",
+   "b": "IRELANDD"
+  },
+  {
+   "id": "s-2026-11-12-irelandd-sri-lankaa",
+   "date": "2026-11-12",
+   "time": "8:00 PM",
+   "tournament": "TRI SERIES 2026",
+   "title": "Match 3",
+   "a": "IRELANDD",
+   "b": "SRI LANKAA"
+  },
+  {
+   "id": "s-2026-11-14-indiaa-sri-lankaa",
+   "date": "2026-11-14",
+   "time": "8:00 PM",
+   "tournament": "TRI SERIES 2026",
+   "title": "Match 4",
+   "a": "INDIAA",
+   "b": "SRI LANKAA"
+  },
+  {
+   "id": "s-2026-11-17-sri-lankaa-indiaa",
+   "date": "2026-11-17",
+   "time": "8:00 PM",
+   "tournament": "TRI SERIES 2026",
+   "title": "Match 5",
+   "a": "SRI LANKAA",
+   "b": "INDIAA"
+  },
+  {
+   "id": "s-2026-11-21-irelandd-indiaa",
+   "date": "2026-11-21",
+   "time": "8:00 PM",
+   "tournament": "TRI SERIES 2026",
+   "title": "Match 6",
+   "a": "IRELANDD",
+   "b": "INDIAA"
+  },
+  {
+   "id": "s-2026-11-23-tri-1st-tri-2nd",
+   "date": "2026-11-23",
+   "time": "8:00 PM",
+   "tournament": "TRI SERIES 2026",
+   "title": "Final",
+   "a": "Tri 1st",
+   "b": "Tri 2nd"
+  },
+  {
+   "id": "s-2026-11-04-south-africaa-lcl-englandd",
+   "date": "2026-11-04",
+   "time": "8:00 PM",
+   "tournament": "SENA CUP 2026",
+   "title": "Match 1",
+   "a": "SOUTH AFRICAA LCL",
+   "b": "ENGLANDD"
+  },
+  {
+   "id": "s-2026-11-06-englandd-australiaa-lcl",
+   "date": "2026-11-06",
+   "time": "8:00 PM",
+   "tournament": "SENA CUP 2026",
+   "title": "Match 2",
+   "a": "ENGLANDD",
+   "b": "AUSTRALIAA LCL"
+  },
+  {
+   "id": "s-2026-11-07-south-africaa-lcl-newzealandd",
+   "date": "2026-11-07",
+   "time": "8:00 PM",
+   "tournament": "SENA CUP 2026",
+   "title": "Match 3",
+   "a": "SOUTH AFRICAA LCL",
+   "b": "NEWZEALANDD"
+  },
+  {
+   "id": "s-2026-11-08-australiaa-lcl-englandd",
+   "date": "2026-11-08",
+   "time": "8:00 PM",
+   "tournament": "SENA CUP 2026",
+   "title": "Match 4",
+   "a": "AUSTRALIAA LCL",
+   "b": "ENGLANDD"
+  },
+  {
+   "id": "s-2026-11-09-newzealandd-south-africaa-lcl",
+   "date": "2026-11-09",
+   "time": "8:00 PM",
+   "tournament": "SENA CUP 2026",
+   "title": "Match 5",
+   "a": "NEWZEALANDD",
+   "b": "SOUTH AFRICAA LCL"
+  },
+  {
+   "id": "s-2026-11-11-newzealandd-englandd",
+   "date": "2026-11-11",
+   "time": "8:00 PM",
+   "tournament": "SENA CUP 2026",
+   "title": "Match 6",
+   "a": "NEWZEALANDD",
+   "b": "ENGLANDD"
+  },
+  {
+   "id": "s-2026-11-13-newzealandd-australiaa-lcl",
+   "date": "2026-11-13",
+   "time": "8:00 PM",
+   "tournament": "SENA CUP 2026",
+   "title": "Match 7",
+   "a": "NEWZEALANDD",
+   "b": "AUSTRALIAA LCL"
+  },
+  {
+   "id": "s-2026-11-15-australiaa-lcl-newzealandd",
+   "date": "2026-11-15",
+   "time": "8:00 PM",
+   "tournament": "SENA CUP 2026",
+   "title": "Match 8",
+   "a": "AUSTRALIAA LCL",
+   "b": "NEWZEALANDD"
+  },
+  {
+   "id": "s-2026-11-16-englandd-south-africaa-lcl",
+   "date": "2026-11-16",
+   "time": "8:00 PM",
+   "tournament": "SENA CUP 2026",
+   "title": "Match 9",
+   "a": "ENGLANDD",
+   "b": "SOUTH AFRICAA LCL"
+  },
+  {
+   "id": "s-2026-11-18-south-africaa-lcl-australiaa-lcl",
+   "date": "2026-11-18",
+   "time": "8:00 PM",
+   "tournament": "SENA CUP 2026",
+   "title": "Match 10",
+   "a": "SOUTH AFRICAA LCL",
+   "b": "AUSTRALIAA LCL"
+  },
+  {
+   "id": "s-2026-11-19-englandd-newzealandd",
+   "date": "2026-11-19",
+   "time": "8:00 PM",
+   "tournament": "SENA CUP 2026",
+   "title": "Match 11",
+   "a": "ENGLANDD",
+   "b": "NEWZEALANDD"
+  },
+  {
+   "id": "s-2026-11-20-australiaa-lcl-south-africaa-lcl",
+   "date": "2026-11-20",
+   "time": "8:00 PM",
+   "tournament": "SENA CUP 2026",
+   "title": "Match 12",
+   "a": "AUSTRALIAA LCL",
+   "b": "SOUTH AFRICAA LCL"
+  },
+  {
+   "id": "s-2026-11-22-sena-2nd-sena-3rd",
+   "date": "2026-11-22",
+   "time": "8:00 PM",
+   "tournament": "SENA CUP 2026",
+   "title": "Eliminator",
+   "a": "SENA 2nd",
+   "b": "SENA 3rd"
+  },
+  {
+   "id": "s-2026-11-24-sena-1st-eliminator-winner",
+   "date": "2026-11-24",
+   "time": "8:00 PM",
+   "tournament": "SENA CUP 2026",
+   "title": "Final",
+   "a": "SENA 1st",
+   "b": "Eliminator winner"
+  },
+  {
+   "id": "s-2026-11-29-irelandd-south-africaa-lcl",
+   "date": "2026-11-29",
+   "time": "",
+   "tournament": "CHAMPIONS CLASH 2026",
+   "title": "Tri Champion vs SENA Champion",
+   "a": "IRELANDD",
+   "b": "SOUTH AFRICAA LCL"
+  },
+  {
+   "id": "s-tbd-wtc-final-2025-27",
+   "date": "TBD",
+   "time": "",
+   "tournament": "LCL WORLD TEST CHAMPIONSHIP 2025-27",
+   "title": "WTC Final",
+   "a": "IRELANDD",
+   "b": "INDIAA"
+  },
+  {
+   "id": "s9-2026-11-30-sunrisers-hyderabad-punjab-kings",
+   "date": "2026-11-30",
+   "time": "7:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Cross Group Match",
+   "a": "SUNRISERS HYDERABAD",
+   "b": "PUNJAB KINGS"
+  },
+  {
+   "id": "s9-2026-11-30-gujarat-titans-royal-challengers-bangalore",
+   "date": "2026-11-30",
+   "time": "8:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Group A Match",
+   "a": "GUJARAT TITANS",
+   "b": "ROYAL CHALLENGERS BANGALORE"
+  },
+  {
+   "id": "s9-2026-12-05-gujarat-titans-chennai-super-kings",
+   "date": "2026-12-05",
+   "time": "7:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Group A Match",
+   "a": "GUJARAT TITANS",
+   "b": "CHENNAI SUPER KINGS"
+  },
+  {
+   "id": "s9-2026-12-05-sunrisers-hyderabad-lucknow-super-gaints",
+   "date": "2026-12-05",
+   "time": "8:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Cross Group Match",
+   "a": "SUNRISERS HYDERABAD",
+   "b": "LUCKNOW SUPER GAINTS"
+  },
+  {
+   "id": "s9-2026-12-06-rajasthan-royals-royal-challengers-bangalore",
+   "date": "2026-12-06",
+   "time": "7:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Group A Match",
+   "a": "RAJASTHAN ROYALS",
+   "b": "ROYAL CHALLENGERS BANGALORE"
+  },
+  {
+   "id": "s9-2026-12-06-kolkata-knight-riders-delhi-capitals",
+   "date": "2026-12-06",
+   "time": "8:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Group B Match",
+   "a": "KOLKATA KNIGHT RIDERS",
+   "b": "DELHI CAPITALS"
+  },
+  {
+   "id": "s9-2026-12-07-gujarat-titans-sunrisers-hyderabad",
+   "date": "2026-12-07",
+   "time": "7:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Group A Match",
+   "a": "GUJARAT TITANS",
+   "b": "SUNRISERS HYDERABAD"
+  },
+  {
+   "id": "s9-2026-12-07-mumbai-indians-punjab-kings",
+   "date": "2026-12-07",
+   "time": "8:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Group B Match",
+   "a": "MUMBAI INDIANS",
+   "b": "PUNJAB KINGS"
+  },
+  {
+   "id": "s9-2026-12-08-chennai-super-kings-royal-challengers-bangalore",
+   "date": "2026-12-08",
+   "time": "7:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Group A Match",
+   "a": "CHENNAI SUPER KINGS",
+   "b": "ROYAL CHALLENGERS BANGALORE"
+  },
+  {
+   "id": "s9-2026-12-08-kolkata-knight-riders-lucknow-super-gaints",
+   "date": "2026-12-08",
+   "time": "8:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Group B Match",
+   "a": "KOLKATA KNIGHT RIDERS",
+   "b": "LUCKNOW SUPER GAINTS"
+  },
+  {
+   "id": "s9-2026-12-09-delhi-capitals-rajasthan-royals",
+   "date": "2026-12-09",
+   "time": "7:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Cross Group Match",
+   "a": "DELHI CAPITALS",
+   "b": "RAJASTHAN ROYALS"
+  },
+  {
+   "id": "s9-2026-12-09-gujarat-titans-mumbai-indians",
+   "date": "2026-12-09",
+   "time": "8:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Cross Group Match",
+   "a": "GUJARAT TITANS",
+   "b": "MUMBAI INDIANS"
+  },
+  {
+   "id": "s9-2026-12-10-sunrisers-hyderabad-chennai-super-kings",
+   "date": "2026-12-10",
+   "time": "7:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Group A Match",
+   "a": "SUNRISERS HYDERABAD",
+   "b": "CHENNAI SUPER KINGS"
+  },
+  {
+   "id": "s9-2026-12-10-punjab-kings-kolkata-knight-riders",
+   "date": "2026-12-10",
+   "time": "8:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Group B Match",
+   "a": "PUNJAB KINGS",
+   "b": "KOLKATA KNIGHT RIDERS"
+  },
+  {
+   "id": "s9-2026-12-11-gujarat-titans-lucknow-super-gaints",
+   "date": "2026-12-11",
+   "time": "7:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Cross Group Match",
+   "a": "GUJARAT TITANS",
+   "b": "LUCKNOW SUPER GAINTS"
+  },
+  {
+   "id": "s9-2026-12-11-mumbai-indians-royal-challengers-bangalore",
+   "date": "2026-12-11",
+   "time": "8:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Cross Group Match",
+   "a": "MUMBAI INDIANS",
+   "b": "ROYAL CHALLENGERS BANGALORE"
+  },
+  {
+   "id": "s9-2026-12-12-delhi-capitals-sunrisers-hyderabad",
+   "date": "2026-12-12",
+   "time": "7:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Cross Group Match",
+   "a": "DELHI CAPITALS",
+   "b": "SUNRISERS HYDERABAD"
+  },
+  {
+   "id": "s9-2026-12-12-rajasthan-royals-punjab-kings",
+   "date": "2026-12-12",
+   "time": "8:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Cross Group Match",
+   "a": "RAJASTHAN ROYALS",
+   "b": "PUNJAB KINGS"
+  },
+  {
+   "id": "s9-2026-12-13-kolkata-knight-riders-gujarat-titans",
+   "date": "2026-12-13",
+   "time": "7:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Cross Group Match",
+   "a": "KOLKATA KNIGHT RIDERS",
+   "b": "GUJARAT TITANS"
+  },
+  {
+   "id": "s9-2026-12-13-lucknow-super-gaints-chennai-super-kings",
+   "date": "2026-12-13",
+   "time": "8:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Cross Group Match",
+   "a": "LUCKNOW SUPER GAINTS",
+   "b": "CHENNAI SUPER KINGS"
+  },
+  {
+   "id": "s9-2026-12-14-royal-challengers-bangalore-sunrisers-hyderabad",
+   "date": "2026-12-14",
+   "time": "7:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Group A Match",
+   "a": "ROYAL CHALLENGERS BANGALORE",
+   "b": "SUNRISERS HYDERABAD"
+  },
+  {
+   "id": "s9-2026-12-14-rajasthan-royals-mumbai-indians",
+   "date": "2026-12-14",
+   "time": "8:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Cross Group Match",
+   "a": "RAJASTHAN ROYALS",
+   "b": "MUMBAI INDIANS"
+  },
+  {
+   "id": "s9-2026-12-15-chennai-super-kings-gujarat-titans",
+   "date": "2026-12-15",
+   "time": "7:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Group A Match",
+   "a": "CHENNAI SUPER KINGS",
+   "b": "GUJARAT TITANS"
+  },
+  {
+   "id": "s9-2026-12-15-delhi-capitals-kolkata-knight-riders",
+   "date": "2026-12-15",
+   "time": "8:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Group B Match",
+   "a": "DELHI CAPITALS",
+   "b": "KOLKATA KNIGHT RIDERS"
+  },
+  {
+   "id": "s9-2026-12-16-punjab-kings-sunrisers-hyderabad",
+   "date": "2026-12-16",
+   "time": "7:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Cross Group Match",
+   "a": "PUNJAB KINGS",
+   "b": "SUNRISERS HYDERABAD"
+  },
+  {
+   "id": "s9-2026-12-16-royal-challengers-bangalore-lucknow-super-gaints",
+   "date": "2026-12-16",
+   "time": "8:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Cross Group Match",
+   "a": "ROYAL CHALLENGERS BANGALORE",
+   "b": "LUCKNOW SUPER GAINTS"
+  },
+  {
+   "id": "s9-2026-12-17-mumbai-indians-kolkata-knight-riders",
+   "date": "2026-12-17",
+   "time": "7:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Group B Match",
+   "a": "MUMBAI INDIANS",
+   "b": "KOLKATA KNIGHT RIDERS"
+  },
+  {
+   "id": "s9-2026-12-17-gujarat-titans-delhi-capitals",
+   "date": "2026-12-17",
+   "time": "8:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Cross Group Match",
+   "a": "GUJARAT TITANS",
+   "b": "DELHI CAPITALS"
+  },
+  {
+   "id": "s9-2026-12-18-rajasthan-royals-chennai-super-kings",
+   "date": "2026-12-18",
+   "time": "7:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Group A Match",
+   "a": "RAJASTHAN ROYALS",
+   "b": "CHENNAI SUPER KINGS"
+  },
+  {
+   "id": "s9-2026-12-18-punjab-kings-royal-challengers-bangalore",
+   "date": "2026-12-18",
+   "time": "8:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Cross Group Match",
+   "a": "PUNJAB KINGS",
+   "b": "ROYAL CHALLENGERS BANGALORE"
+  },
+  {
+   "id": "s9-2026-12-19-mumbai-indians-delhi-capitals",
+   "date": "2026-12-19",
+   "time": "7:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Group B Match",
+   "a": "MUMBAI INDIANS",
+   "b": "DELHI CAPITALS"
+  },
+  {
+   "id": "s9-2026-12-19-sunrisers-hyderabad-kolkata-knight-riders",
+   "date": "2026-12-19",
+   "time": "8:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Cross Group Match",
+   "a": "SUNRISERS HYDERABAD",
+   "b": "KOLKATA KNIGHT RIDERS"
+  },
+  {
+   "id": "s9-2026-12-20-gujarat-titans-rajasthan-royals",
+   "date": "2026-12-20",
+   "time": "7:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Group A Match",
+   "a": "GUJARAT TITANS",
+   "b": "RAJASTHAN ROYALS"
+  },
+  {
+   "id": "s9-2026-12-20-lucknow-super-gaints-punjab-kings",
+   "date": "2026-12-20",
+   "time": "8:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Group B Match",
+   "a": "LUCKNOW SUPER GAINTS",
+   "b": "PUNJAB KINGS"
+  },
+  {
+   "id": "s9-2026-12-21-royal-challengers-bangalore-kolkata-knight-riders",
+   "date": "2026-12-21",
+   "time": "7:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Cross Group Match",
+   "a": "ROYAL CHALLENGERS BANGALORE",
+   "b": "KOLKATA KNIGHT RIDERS"
+  },
+  {
+   "id": "s9-2026-12-21-delhi-capitals-chennai-super-kings",
+   "date": "2026-12-21",
+   "time": "8:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Cross Group Match",
+   "a": "DELHI CAPITALS",
+   "b": "CHENNAI SUPER KINGS"
+  },
+  {
+   "id": "s9-2026-12-22-mumbai-indians-sunrisers-hyderabad",
+   "date": "2026-12-22",
+   "time": "7:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Cross Group Match",
+   "a": "MUMBAI INDIANS",
+   "b": "SUNRISERS HYDERABAD"
+  },
+  {
+   "id": "s9-2026-12-22-lucknow-super-gaints-rajasthan-royals",
+   "date": "2026-12-22",
+   "time": "8:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Cross Group Match",
+   "a": "LUCKNOW SUPER GAINTS",
+   "b": "RAJASTHAN ROYALS"
+  },
+  {
+   "id": "s9-2026-12-23-punjab-kings-gujarat-titans",
+   "date": "2026-12-23",
+   "time": "7:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Cross Group Match",
+   "a": "PUNJAB KINGS",
+   "b": "GUJARAT TITANS"
+  },
+  {
+   "id": "s9-2026-12-23-chennai-super-kings-kolkata-knight-riders",
+   "date": "2026-12-23",
+   "time": "8:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Cross Group Match",
+   "a": "CHENNAI SUPER KINGS",
+   "b": "KOLKATA KNIGHT RIDERS"
+  },
+  {
+   "id": "s9-2026-12-26-rajasthan-royals-sunrisers-hyderabad",
+   "date": "2026-12-26",
+   "time": "7:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Group A Match",
+   "a": "RAJASTHAN ROYALS",
+   "b": "SUNRISERS HYDERABAD"
+  },
+  {
+   "id": "s9-2026-12-26-lucknow-super-gaints-mumbai-indians",
+   "date": "2026-12-26",
+   "time": "8:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Group B Match",
+   "a": "LUCKNOW SUPER GAINTS",
+   "b": "MUMBAI INDIANS"
+  },
+  {
+   "id": "s9-2026-12-27-royal-challengers-bangalore-chennai-super-kings",
+   "date": "2026-12-27",
+   "time": "7:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Group A Match",
+   "a": "ROYAL CHALLENGERS BANGALORE",
+   "b": "CHENNAI SUPER KINGS"
+  },
+  {
+   "id": "s9-2026-12-27-delhi-capitals-punjab-kings",
+   "date": "2026-12-27",
+   "time": "8:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Group B Match",
+   "a": "DELHI CAPITALS",
+   "b": "PUNJAB KINGS"
+  },
+  {
+   "id": "s9-2026-12-28-kolkata-knight-riders-mumbai-indians",
+   "date": "2026-12-28",
+   "time": "7:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Group B Match",
+   "a": "KOLKATA KNIGHT RIDERS",
+   "b": "MUMBAI INDIANS"
+  },
+  {
+   "id": "s9-2026-12-28-lucknow-super-gaints-gujarat-titans",
+   "date": "2026-12-28",
+   "time": "8:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Cross Group Match",
+   "a": "LUCKNOW SUPER GAINTS",
+   "b": "GUJARAT TITANS"
+  },
+  {
+   "id": "s9-2026-12-29-sunrisers-hyderabad-royal-challengers-bangalore",
+   "date": "2026-12-29",
+   "time": "7:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Group A Match",
+   "a": "SUNRISERS HYDERABAD",
+   "b": "ROYAL CHALLENGERS BANGALORE"
+  },
+  {
+   "id": "s9-2026-12-29-rajasthan-royals-delhi-capitals",
+   "date": "2026-12-29",
+   "time": "8:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Cross Group Match",
+   "a": "RAJASTHAN ROYALS",
+   "b": "DELHI CAPITALS"
+  },
+  {
+   "id": "s9-2026-12-30-punjab-kings-lucknow-super-gaints",
+   "date": "2026-12-30",
+   "time": "7:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Group B Match",
+   "a": "PUNJAB KINGS",
+   "b": "LUCKNOW SUPER GAINTS"
+  },
+  {
+   "id": "s9-2026-12-30-mumbai-indians-chennai-super-kings",
+   "date": "2026-12-30",
+   "time": "8:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Cross Group Match",
+   "a": "MUMBAI INDIANS",
+   "b": "CHENNAI SUPER KINGS"
+  },
+  {
+   "id": "s9-2027-01-01-sunrisers-hyderabad-gujarat-titans",
+   "date": "2027-01-01",
+   "time": "7:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Group A Match",
+   "a": "SUNRISERS HYDERABAD",
+   "b": "GUJARAT TITANS"
+  },
+  {
+   "id": "s9-2027-01-01-royal-challengers-bangalore-rajasthan-royals",
+   "date": "2027-01-01",
+   "time": "8:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Group A Match",
+   "a": "ROYAL CHALLENGERS BANGALORE",
+   "b": "RAJASTHAN ROYALS"
+  },
+  {
+   "id": "s9-2027-01-02-punjab-kings-mumbai-indians",
+   "date": "2027-01-02",
+   "time": "7:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Group B Match",
+   "a": "PUNJAB KINGS",
+   "b": "MUMBAI INDIANS"
+  },
+  {
+   "id": "s9-2027-01-02-lucknow-super-gaints-delhi-capitals",
+   "date": "2027-01-02",
+   "time": "8:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Group B Match",
+   "a": "LUCKNOW SUPER GAINTS",
+   "b": "DELHI CAPITALS"
+  },
+  {
+   "id": "s9-2027-01-03-sunrisers-hyderabad-rajasthan-royals",
+   "date": "2027-01-03",
+   "time": "7:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Group A Match",
+   "a": "SUNRISERS HYDERABAD",
+   "b": "RAJASTHAN ROYALS"
+  },
+  {
+   "id": "s9-2027-01-03-kolkata-knight-riders-royal-challengers-bangalore",
+   "date": "2027-01-03",
+   "time": "8:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Cross Group Match",
+   "a": "KOLKATA KNIGHT RIDERS",
+   "b": "ROYAL CHALLENGERS BANGALORE"
+  },
+  {
+   "id": "s9-2027-01-04-delhi-capitals-mumbai-indians",
+   "date": "2027-01-04",
+   "time": "7:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Group B Match",
+   "a": "DELHI CAPITALS",
+   "b": "MUMBAI INDIANS"
+  },
+  {
+   "id": "s9-2027-01-04-chennai-super-kings-punjab-kings",
+   "date": "2027-01-04",
+   "time": "8:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Cross Group Match",
+   "a": "CHENNAI SUPER KINGS",
+   "b": "PUNJAB KINGS"
+  },
+  {
+   "id": "s9-2027-01-05-royal-challengers-bangalore-gujarat-titans",
+   "date": "2027-01-05",
+   "time": "7:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Group A Match",
+   "a": "ROYAL CHALLENGERS BANGALORE",
+   "b": "GUJARAT TITANS"
+  },
+  {
+   "id": "s9-2027-01-05-lucknow-super-gaints-kolkata-knight-riders",
+   "date": "2027-01-05",
+   "time": "8:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Group B Match",
+   "a": "LUCKNOW SUPER GAINTS",
+   "b": "KOLKATA KNIGHT RIDERS"
+  },
+  {
+   "id": "s9-2027-01-06-chennai-super-kings-rajasthan-royals",
+   "date": "2027-01-06",
+   "time": "7:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Group A Match",
+   "a": "CHENNAI SUPER KINGS",
+   "b": "RAJASTHAN ROYALS"
+  },
+  {
+   "id": "s9-2027-01-06-punjab-kings-delhi-capitals",
+   "date": "2027-01-06",
+   "time": "8:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Group B Match",
+   "a": "PUNJAB KINGS",
+   "b": "DELHI CAPITALS"
+  },
+  {
+   "id": "s9-2027-01-08-table-1st-table-2nd",
+   "date": "2027-01-08",
+   "time": "7:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Semi Final 1",
+   "a": "Table 1st",
+   "b": "Table 2nd"
+  },
+  {
+   "id": "s9-2027-01-08-table-3rd-table-4th",
+   "date": "2027-01-08",
+   "time": "8:30 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Eliminator",
+   "a": "Table 3rd",
+   "b": "Table 4th"
+  },
+  {
+   "id": "s9-2027-01-10-semi-final-1-loser-eliminator-winner",
+   "date": "2027-01-10",
+   "time": "8:00 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Semi Final 2",
+   "a": "Semi Final 1 Loser",
+   "b": "Eliminator Winner"
+  },
+  {
+   "id": "s9-2027-01-12-semi-final-1-winner-semi-final-2-winner",
+   "date": "2027-01-12",
+   "time": "8:00 PM",
+   "tournament": "LEGENDARY CRICKET LEAGUE SEASON 9",
+   "title": "Final",
+   "a": "Semi Final 1 Winner",
+   "b": "Semi Final 2 Winner"
+  }
+ ],
+ "matches": [
+  {
+   "id": "zvpe3298",
+   "date": "2026-09-22T18:00",
+   "tournament": "IRELAND TOUR OF INDIA 2026",
+   "teams": [
+    "INDIAA",
+    "IRELANDD"
+   ]
+  },
+  {
+   "id": "iklt7972",
+   "date": "2026-10-02T10:35",
+   "tournament": "INDIA VS NEW ZEALAND 2026",
+   "teams": [
+    "INDIAA",
+    "NEWZEALANDD"
+   ]
+  },
+  {
+   "id": "hpyv9717",
+   "date": "2026-10-23T23:08",
+   "tournament": "LCL WORLD TEST CHAMPIONSHIP 2025-27",
+   "teams": [
+    "ENGLANDD",
+    "NEWZEALANDD"
+   ]
+  },
+  {
+   "id": "ktcn5174",
+   "date": "2026-11-05T18:31",
+   "tournament": "TRI SERIES 2026",
+   "teams": [
+    "IRELANDD",
+    "INDIAA"
+   ]
+  },
+  {
+   "id": "yojs8992",
+   "date": "2026-11-13T21:28",
+   "tournament": "SENA CUP 2026",
+   "teams": [
+    "NEWZEALANDD",
+    "AUSTRALIAA LCL"
+   ]
+  },
+  {
+   "id": "biim2294",
+   "date": "2026-11-10T20:46",
+   "tournament": "TRI SERIES 2026",
+   "teams": [
+    "IRELANDD",
+    "SRI LANKAA"
+   ]
+  },
+  {
+   "id": "ynmn5085",
+   "date": "2026-11-12T21:23",
+   "tournament": "TRI SERIES 2026",
+   "teams": [
+    "SRI LANKAA",
+    "IRELANDD"
+   ]
+  },
+  {
+   "id": "qqwt6723",
+   "date": "2026-11-07T21:23",
+   "tournament": "SENA CUP 2026",
+   "teams": [
+    "NEWZEALANDD",
+    "SOUTH AFRICAA LCL"
+   ]
+  },
+  {
+   "id": "hroc3691",
+   "date": "2026-11-11T19:48",
+   "tournament": "SENA CUP 2026",
+   "teams": [
+    "NEWZEALANDD",
+    "ENGLANDD"
+   ]
+  },
+  {
+   "id": "olza1989",
+   "date": "2026-11-09T20:05",
+   "tournament": "SENA CUP 2026",
+   "teams": [
+    "SOUTH AFRICAA LCL",
+    "NEWZEALANDD"
+   ]
+  },
+  {
+   "id": "ediu1958",
+   "date": "2026-11-06T09:59",
+   "tournament": "SENA CUP 2026",
+   "teams": [
+    "AUSTRALIAA LCL",
+    "ENGLANDD"
+   ]
+  },
+  {
+   "id": "ftik1403",
+   "date": "2026-11-04T18:38",
+   "tournament": "SENA CUP 2026",
+   "teams": [
+    "SOUTH AFRICAA LCL",
+    "ENGLANDD"
+   ]
+  },
+  {
+   "id": "feie8119",
+   "date": "2026-11-09T09:01",
+   "tournament": "SENA CUP 2026",
+   "teams": [
+    "AUSTRALIAA LCL",
+    "ENGLANDD"
+   ]
+  },
+  {
+   "id": "sfof6374",
+   "date": "2026-11-14T04:47",
+   "tournament": "TRI SERIES 2026",
+   "teams": [
+    "SRI LANKAA",
+    "INDIAA"
+   ]
+  },
+  {
+   "id": "esvw6928",
+   "date": "2026-11-02T18:00",
+   "tournament": "INDIA VS SRI LANKA 2026",
+   "teams": [
+    "SRI LANKAA",
+    "INDIAA"
+   ]
+  },
+  {
+   "id": "jzvo5467",
+   "date": "2026-10-31T18:00",
+   "tournament": "INDIA VS SRI LANKA 2026",
+   "teams": [
+    "SRI LANKAA",
+    "INDIAA"
+   ]
+  },
+  {
+   "id": "sfem0882",
+   "date": "2026-10-29T08:39",
+   "tournament": "AUSTRALIA VS IRELAND 2026",
+   "teams": [
+    "IRELANDD",
+    "AUSTRALIAA LCL"
+   ]
+  },
+  {
+   "id": "bufb2364",
+   "date": "2026-09-18T18:00",
+   "tournament": "ENGLAND TOUR OF AUSTRALIA 2026",
+   "teams": [
+    "ENGLANDD",
+    "AUSTRALIAA LCL"
+   ]
+  },
+  {
+   "id": "ftgf5988",
+   "date": "2026-09-26T18:00",
+   "tournament": "INDIA VS NEW ZEALAND 2026",
+   "teams": [
+    "INDIAA",
+    "NEWZEALANDD"
+   ]
+  },
+  {
+   "id": "dtsc4027",
+   "date": "2026-11-03T20:27",
+   "tournament": "AUSTRALIA VS NEW ZEALAND",
+   "teams": [
+    "AUSTRALIAA LCL",
+    "NEWZEALANDD"
+   ]
+  },
+  {
+   "id": "rfcw3247",
+   "date": "2026-10-07T08:29",
+   "tournament": "INDIA VS NEW ZEALAND 2026",
+   "teams": [
+    "INDIAA",
+    "NEWZEALANDD"
+   ]
+  },
+  {
+   "id": "czga5235",
+   "date": "2026-10-30T20:50",
+   "tournament": "AUSTRALIA VS IRELAND 2026",
+   "teams": [
+    "IRELANDD",
+    "AUSTRALIAA LCL"
+   ]
+  },
+  {
+   "id": "raqz8054",
+   "date": "2026-10-27T18:00",
+   "tournament": "INDIA VS SOUTH AFRICA 2026",
+   "teams": [
+    "SOUTH AFRICAA LCL",
+    "INDIAA"
+   ]
+  },
+  {
+   "id": "oubo3659",
+   "date": "2026-10-03T13:32",
+   "tournament": "ENGLAND VS SOUTH AFRICA 2026",
+   "teams": [
+    "SOUTH AFRICAA LCL",
+    "ENGLANDD"
+   ]
+  },
+  {
+   "id": "glbw3031",
+   "date": "2026-09-14T18:00",
+   "tournament": "ENGLAND TOUR OF AUSTRALIA 2026",
+   "teams": [
+    "AUSTRALIAA LCL",
+    "ENGLANDD"
+   ]
+  },
+  {
+   "id": "ipiy1644",
+   "date": "2026-10-09T16:25",
+   "tournament": "INDIA VS NEW ZEALAND 2026",
+   "teams": [
+    "INDIAA",
+    "NEWZEALANDD"
+   ]
+  },
+  {
+   "id": "zszs7791",
+   "date": "2026-10-21T09:52",
+   "tournament": "AUSTRALIA VS IRELAND 2026",
+   "teams": [
+    "IRELANDD",
+    "AUSTRALIAA LCL"
+   ]
+  },
+  {
+   "id": "uqal3136",
+   "date": "2026-10-08T08:56",
+   "tournament": "ENGLAND VS SOUTH AFRICA 2026",
+   "teams": [
+    "SOUTH AFRICAA LCL",
+    "ENGLANDD"
+   ]
+  },
+  {
+   "id": "eyrl7991",
+   "date": "2026-10-30T08:47",
+   "tournament": "INDIA VS SOUTH AFRICA 2026",
+   "teams": [
+    "SOUTH AFRICAA LCL",
+    "INDIAA"
+   ]
+  },
+  {
+   "id": "bcko5973",
+   "date": "2026-09-27T18:00",
+   "tournament": "ENGLAND VS SOUTH AFRICA 2026",
+   "teams": [
+    "ENGLANDD",
+    "SOUTH AFRICAA LCL"
+   ]
+  },
+  {
+   "id": "zbkf5288",
+   "date": "2026-11-01T19:55",
+   "tournament": "AUSTRALIA VS NEW ZEALAND",
+   "teams": [
+    "AUSTRALIAA LCL",
+    "NEWZEALANDD"
+   ]
+  },
+  {
+   "id": "btau2438",
+   "date": "2026-10-10T18:00",
+   "tournament": "AUSTRALIA VS IRELAND 2026",
+   "teams": [
+    "IRELANDD",
+    "AUSTRALIAA LCL"
+   ]
+  },
+  {
+   "id": "ajou8016",
+   "date": "2026-10-21T18:00",
+   "tournament": "LCL WORLD TEST CHAMPIONSHIP 2025-27",
+   "teams": [
+    "SOUTH AFRICAA LCL",
+    "SRI LANKAA"
+   ]
+  },
+  {
+   "id": "viaj0645",
+   "date": "2026-09-15T18:00",
+   "tournament": "LCL WORLD TEST CHAMPIONSHIP 2025-27",
+   "teams": [
+    "INDIAA",
+    "IRELANDD"
+   ]
+  },
+  {
+   "id": "hclf0667",
+   "date": "2026-10-14T18:00",
+   "tournament": "LCL WORLD TEST CHAMPIONSHIP 2025-27",
+   "teams": [
+    "SRI LANKAA",
+    "SOUTH AFRICAA LCL"
+   ]
+  },
+  {
+   "id": "vsup6928",
+   "date": "2026-09-19T18:00",
+   "tournament": "LCL WORLD TEST CHAMPIONSHIP 2025-27",
+   "teams": [
+    "NEWZEALANDD",
+    "SOUTH AFRICAA LCL"
+   ]
+  },
+  {
+   "id": "hopt9480",
+   "date": "2026-10-11T18:00",
+   "tournament": "LCL WORLD TEST CHAMPIONSHIP 2025-27",
+   "teams": [
+    "NEWZEALANDD",
+    "ENGLANDD"
+   ]
+  },
+  {
+   "id": "tupe9297",
+   "date": "2026-10-17T18:00",
+   "tournament": "LCL WORLD TEST CHAMPIONSHIP 2025-27",
+   "teams": [
+    "ENGLANDD",
+    "NEWZEALANDD"
+   ]
+  },
+  {
+   "id": "rmib8305",
+   "date": "2026-09-28T11:53",
+   "tournament": "LCL WORLD TEST CHAMPIONSHIP 2025-27",
+   "teams": [
+    "SRI LANKAA",
+    "AUSTRALIAA LCL"
+   ]
+  },
+  {
+   "id": "dlpq3878",
+   "date": "2026-10-04T10:38",
+   "tournament": "LCL WORLD TEST CHAMPIONSHIP 2025-27",
+   "teams": [
+    "AUSTRALIAA LCL",
+    "SRI LANKAA"
+   ]
+  },
+  {
+   "id": "vwms4917",
+   "date": "2026-09-23T18:00",
+   "tournament": "LCL WORLD TEST CHAMPIONSHIP 2025-27",
+   "teams": [
+    "SRI LANKAA",
+    "AUSTRALIAA LCL"
+   ]
+  },
+  {
+   "id": "hlkv0974",
+   "date": "2026-11-19T19:44",
+   "tournament": "SENA CUP 2026",
+   "teams": [
+    "NEWZEALANDD",
+    "ENGLANDD"
+   ]
+  },
+  {
+   "id": "lseb4412",
+   "date": "2026-11-16T20:17",
+   "tournament": "SENA CUP 2026",
+   "teams": [
+    "SOUTH AFRICAA LCL",
+    "ENGLANDD"
+   ]
+  },
+  {
+   "id": "qigj5379",
+   "date": "2026-11-15T19:42",
+   "tournament": "SENA CUP 2026",
+   "teams": [
+    "AUSTRALIAA LCL",
+    "NEWZEALANDD"
+   ]
+  },
+  {
+   "id": "vscb6349",
+   "date": "2026-11-18T19:43",
+   "tournament": "SENA CUP 2026",
+   "teams": [
+    "SOUTH AFRICAA LCL",
+    "AUSTRALIAA LCL"
+   ]
+  },
+  {
+   "id": "qwim9023",
+   "date": "2026-11-17T21:19",
+   "tournament": "TRI SERIES 2026",
+   "teams": [
+    "SRI LANKAA",
+    "INDIAA"
+   ]
+  },
+  {
+   "id": "edqi8204",
+   "date": "2026-11-20T20:22",
+   "tournament": "SENA CUP 2026",
+   "teams": [
+    "SOUTH AFRICAA LCL",
+    "AUSTRALIAA LCL"
+   ]
+  },
+  {
+   "id": "dftl1814",
+   "date": "2026-11-21T18:15",
+   "tournament": "TRI SERIES 2026",
+   "teams": [
+    "IRELANDD",
+    "INDIAA"
+   ]
+  },
+  {
+   "id": "ithb9921",
+   "date": "2026-11-22T19:50",
+   "tournament": "SENA CUP 2026",
+   "teams": [
+    "SOUTH AFRICAA LCL",
+    "ENGLANDD"
+   ]
+  },
+  {
+   "id": "rnge6246",
+   "date": "2026-11-23T20:07",
+   "tournament": "TRI SERIES 2026",
+   "teams": [
+    "SRI LANKAA",
+    "IRELANDD"
+   ]
+  },
+  {
+   "id": "lmws8151",
+   "date": "2026-11-24T19:33",
+   "tournament": "SENA CUP 2026",
+   "teams": [
+    "SOUTH AFRICAA LCL",
+    "AUSTRALIAA LCL"
+   ]
+  },
+  {
+   "id": "jqvp1738",
+   "date": "2026-11-30T19:00",
+   "tournament": "LCL S09",
+   "teams": [
+    "ROYAL CHALLENGERS BANGALORE",
+    "GUJARAT TITANS"
+   ]
+  },
+  {
+   "id": "keeg7782",
+   "date": "2026-11-30T18:00",
+   "tournament": "LCL S09",
+   "teams": [
+    "PUNJAB KINGS",
+    "SUNRISERS HYDERABAD"
+   ]
+  },
+  {
+   "id": "jcgr7570",
+   "date": "2026-12-01T20:30",
+   "tournament": "LCL S09",
+   "teams": [
+    "CHENNAI SUPER KINGS",
+    "MUMBAI INDIANS"
+   ]
+  },
+  {
+   "id": "lbmv4002",
+   "date": "2026-12-01T19:30",
+   "tournament": "LCL S09",
+   "teams": [
+    "LUCKNOW SUPER GAINTS",
+    "DELHI CAPITALS"
+   ]
+  },
+  {
+   "id": "yynl1332",
+   "date": "2026-12-02T19:30",
+   "tournament": "LCL S09",
+   "teams": [
+    "RAJASTHAN ROYALS",
+    "GUJARAT TITANS"
+   ]
+  },
+  {
+   "id": "rbdw8224",
+   "date": "2026-12-02T20:30",
+   "tournament": "LCL S09",
+   "teams": [
+    "PUNJAB KINGS",
+    "KOLKATA KNIGHT RIDERS"
+   ]
+  },
+  {
+   "id": "ejql8531",
+   "date": "2026-12-03T19:30",
+   "tournament": "LCL S09",
+   "teams": [
+    "SUNRISERS HYDERABAD",
+    "CHENNAI SUPER KINGS"
+   ]
+  },
+  {
+   "id": "cwoh9455",
+   "date": "2026-12-03T20:30",
+   "tournament": "LCL S09",
+   "teams": [
+    "MUMBAI INDIANS",
+    "LUCKNOW SUPER GAINTS"
+   ]
+  },
+  {
+   "id": "hqgk7925",
+   "date": "2026-11-29T18:15",
+   "tournament": "CONTINENTAL CUP 2026",
+   "teams": [
+    "IRELANDD",
+    "SOUTH AFRICAA LCL"
+   ]
+  },
+  {
+   "id": "jnhu4014",
+   "date": "2026-12-04T19:30",
+   "tournament": "LCL S09",
+   "teams": [
+    "ROYAL CHALLENGERS BANGALORE",
+    "DELHI CAPITALS"
+   ]
+  },
+  {
+   "id": "hygi4021",
+   "date": "2026-12-04T20:30",
+   "tournament": "LCL S09",
+   "teams": [
+    "KOLKATA KNIGHT RIDERS",
+    "RAJASTHAN ROYALS"
+   ]
+  }
+ ],
+ "home": {
+  "tour": "Legendary Cricket League Season 9",
+  "key": "legendary-cricket-league-season-9",
+  "q": 4,
+  "table": [
+   {
+    "name": "Delhi Capitals",
+    "code": "DC",
+    "p": 2,
+    "w": 2,
+    "pts": 4,
+    "nrr": 14.982
+   },
+   {
+    "name": "Gujarat Titans",
+    "code": "GT",
+    "p": 2,
+    "w": 2,
+    "pts": 4,
+    "nrr": 6.957
+   },
+   {
+    "name": "Kolkata Knight Riders",
+    "code": "KKR",
+    "p": 2,
+    "w": 2,
+    "pts": 4,
+    "nrr": 4.904
+   },
+   {
+    "name": "Sunrisers Hyderabad",
+    "code": "SH",
+    "p": 2,
+    "w": 2,
+    "pts": 4,
+    "nrr": 3.412
+   },
+   {
+    "name": "Mumbai Indians",
+    "code": "MI",
+    "p": 2,
+    "w": 1,
+    "pts": 2,
+    "nrr": 1.235
+   },
+   {
+    "name": "Lucknow Super Giants",
+    "code": "LSG",
+    "p": 2,
+    "w": 1,
+    "pts": 2,
+    "nrr": -1.562
+   },
+   {
+    "name": "Chennai Super Kings",
+    "code": "CSK",
+    "p": 2,
+    "w": 0,
+    "pts": 0,
+    "nrr": -4.435
+   },
+   {
+    "name": "Rajasthan Royals",
+    "code": "RR",
+    "p": 2,
+    "w": 0,
+    "pts": 0,
+    "nrr": -4.9
+   },
+   {
+    "name": "Punjab Kings",
+    "code": "PK",
+    "p": 2,
+    "w": 0,
+    "pts": 0,
+    "nrr": -6.47
+   },
+   {
+    "name": "Royal Challengers Bangalore",
+    "code": "RCB",
+    "p": 2,
+    "w": 0,
+    "pts": 0,
+    "nrr": -11.327
+   }
+  ]
+ },
+ "rankLast": "2026-11-30"
+}
