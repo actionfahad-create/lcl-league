@@ -870,9 +870,23 @@ function predPoints(row, r) {
   add(row.top_bowl && r.top_bowl.includes(row.top_bowl), R.top_bowl, 'Top wicket taker');
   return out;
 }
+// team shape per match: before 6 Dec 2026 → 6 players, max 4 from one team; from 6 Dec → playing 6/10/11 + 2 subs, at least 40% from each team
+function fxRule(m) {
+  const R = GR().fantasy;
+  if (!m || Date.parse(m.starts_at) < GOLD_FROM) return { size: R.size, subs: 0, maxOne: R.max_one_team, minEach: 0, total: R.size };
+  const fx = (G && G.fxById[m.match_id]) || {}, fm = String(fx.format || fx.type || '');
+  const size = +m.playing > 6 ? +m.playing : +fx.playing || (/T10/i.test(fm) ? 10 : /T20|ODI|Test/i.test(fm) ? 11 : R.size);
+  const total = size + 2, minEach = Math.floor(total * 0.4);
+  return { size, subs: 2, maxOne: total - minEach, minEach, total };
+}
+// points: a starter who didn't play is replaced by Sub 1, then Sub 2 (if they played); subs score 1x, never C/VC
 function fantasyPoints(row, r) {
-  if (!row || !r) return null; const R = GR().fantasy;
-  const each = row.players.map(id => { const base = r.points[id] || 0, m = id === row.captain ? R.captain : id === row.vice ? R.vice : 1; return { id, base, m, pts: Math.round(base * m * 10) / 10 }; });
+  if (!row || !r) return null; const R = GR().fantasy, played = id => r.points[id] != null;
+  const bench = (row.subs || []).filter(played), each = [];
+  row.players.forEach(id => {
+    if (played(id) || !bench.length) { const base = r.points[id] || 0, m = id === row.captain ? R.captain : id === row.vice ? R.vice : 1; each.push({ id, base, m, pts: Math.round(base * m * 10) / 10 }); }
+    else { const s = bench.shift(), base = r.points[s] || 0; each.push({ id: s, base, m: 1, pts: Math.round(base * 10) / 10, for: id }); }
+  });
   return { total: Math.round(each.reduce((a, x) => a + x.pts, 0) * 10) / 10, each };
 }
 function rulesHtml(kind) {
@@ -881,7 +895,7 @@ function rulesHtml(kind) {
   const f = R.fantasy;
   return `<b>${f.run}</b> per run · +${f.four} per four · +${f.six} per six · +${f.r25} for 25+ runs or +${f.r50} for 50+ · <b>${f.wicket}</b> per wicket · +${f.w3} for 3+ wickets · <b>${f.play}</b> for playing.
     Minus points: duck ${f.duck} · strike rate under ${f.sr_below} (${f.sr_min_balls}+ balls) ${f.sr_pen} · economy ${f.econ.map(([l, p]) => `${l}+ ${p}`).join(', ')} (${f.econ_min_balls}+ balls).
-    Captain ${f.captain}× · vice-captain ${f.vice}×. Pick ${f.size} players, at most ${f.max_one_team} from one team. <b>Points are added the day after each match</b>, when the scorecard is uploaded.`;
+    Captain ${f.captain}× · vice-captain ${f.vice}×. <b>From 6 Dec:</b> pick ${f.size} players + 2 subs (8 in all), at least 3 from each team. If one of your ${f.size} doesn’t play, Sub 1 (then Sub 2) comes in and scores (subs can’t be C/VC). International: T10 = 10 + 2 subs, T20/ODI/Test = 11 + 2 subs. Matches before 6 Dec: ${f.size} players, at most ${f.max_one_team} from one team. <b>Points are added the day after each match</b>, when the scorecard is uploaded.`;
 }
 async function gamesState(withBoards) {
   const feed = await loadFeed();
@@ -891,7 +905,7 @@ async function gamesState(withBoards) {
   // picks saved under an old player name still count after a name fix
   const pid = id => !id || ix.player[id] ? id : AL[id] || id;
   const fixP = r => ({ ...r, potm: pid(r.potm), top_bat: pid(r.top_bat), top_bowl: pid(r.top_bowl) });
-  const fixF = r => ({ ...r, players: r.players.map(pid), captain: pid(r.captain), vice: pid(r.vice) });
+  const fixF = r => ({ ...r, players: r.players.map(pid), subs: (r.subs || []).map(pid), captain: pid(r.captain), vice: pid(r.vice) });
   mineP = mineP.map(fixP); mineF = mineF.map(fixF); gp = gp.map(fixP); gf = gf.map(fixF);
   const fxById = Object.fromEntries(feed.fixtures.map(f => [f.id, f]));
   const s9 = ms.filter(m => (fxById[m.match_id] || ix.result[m.match_id]) && realMatch(m));
@@ -971,7 +985,9 @@ function pitchHtml(m, row, pts, label) {
     return `<div class="pi"><div class="pi-av">${av}${badge}</div><b class="pi-n ${side}">${esc(pname(id))}</b><small>${e ? `${e.pts} Pts` : pts ? '0 Pts' : esc(p.code || '')}</small></div>`; };
   return `<div class="fxg" aria-label="Your fantasy team on the ground"><div class="fxg-top"><b>${esc(label || 'My team')}</b><span>${esc(tcode(m.team_a))} <i class="dot a"></i> v <i class="dot b"></i> ${esc(tcode(m.team_b))}</span></div>
     <div class="fxg-field"><span class="fxg-strip" aria-hidden="true"></span>${groups.map(([g, l]) => `<div class="fxg-row"><span class="fxg-lbl">${g}</span><div class="fxg-ps">${l.map(card).join('')}</div></div>`).join('')}</div>
-    <div class="fxg-foot">${pts ? `<b>${pts.total}</b><span>Total points</span>` : `<b>${row.players.length}/${GR().fantasy.size}</b><span>Players picked${row.captain ? '' : ' · choose C and VC'}</span>`}</div></div>`;
+    ${(row.subs || []).length ? `<div class="fxg-bench"><span class="fxg-lbl">Subs</span>${row.subs.map((id, i) => { const p = G.ix.player[id] || {}, e = each[id], av = p.photo ? `<img src="${esc(p.photo)}" alt="" loading="lazy">` : `<span class="pi-ini">${esc((pname(id)[0] || '?').toUpperCase())}</span>`;
+      return `<div class="pi sub${e ? ' in' : ''}"><div class="pi-av">${av}<i class="pi-b s">S${i + 1}</i></div><b class="pi-n ${p.team === m.team_a ? 'a' : 'b'}">${esc(pname(id))}</b><small>${e ? `IN for ${esc(pname(e.for))} · ${e.pts} Pts` : pts ? 'Not needed' : esc(p.code || '')}</small></div>`; }).join('')}</div>` : ''}
+    <div class="fxg-foot">${pts ? `<b>${pts.total}</b><span>Total points</span>` : `<b>${row.players.length + (row.subs || []).length}/${fxRule(m).total}</b><span>Players picked${row.captain ? '' : ' · choose C and VC'}</span>`}</div></div>`;
 }
 
 // ---- Fantasy (per match)
@@ -990,7 +1006,7 @@ function fxCard(m) {
       <div class="fxc-m"><span class="fxc-cd" data-lock="${t}">${shortLeft(t - Date.now())}</span><small>${new Date(st).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}${t < st ? ' start' : ''}</small></div>
       <div class="fxc-t r"><b>${esc(tcode(m.team_b))}</b>${tBadge(m.team_b)}</div></div>
     <div class="fxc-n"><span>${esc(tcase(m.team_a))}</span><span>${esc(tcase(m.team_b))}</span></div>
-    <div class="fxc-f"><span class="fxc-go${sv ? ' ed' : ''}">${sv ? 'Edit team' : 'Create team'}</span>${sv ? `<span class="faint small">C: ${esc(pname(sv.captain))} · VC: ${esc(pname(sv.vice))}</span>` : `<span class="faint small">Pick ${GR().fantasy.size} players</span>`}</div></button>`;
+    <div class="fxc-f"><span class="fxc-go${sv ? ' ed' : ''}">${sv ? 'Edit team' : 'Create team'}</span>${sv ? `<span class="faint small">C: ${esc(pname(sv.captain))} · VC: ${esc(pname(sv.vice))}</span>` : `<span class="faint small">${fxRule(m).subs ? `Pick ${fxRule(m).size} + ${fxRule(m).subs} subs` : `Pick ${fxRule(m).size} players`}</span>`}</div></button>`;
 }
 VIEWS.fantasy = async () => {
   await gamesState(true);
@@ -999,7 +1015,7 @@ VIEWS.fantasy = async () => {
   const want = S.cache.fxMid, mid = want && open.some(m => m.match_id === want) ? want : open[0]?.match_id;
   const building = S.cache.fxView === 'build' && !!mid;
   const saved = mid ? G.FM[mid] : null;
-  FX = mid ? { mid, players: [...(saved?.players || [])], c: saved?.captain || '', vc: saved?.vice || '', saved } : null;
+  FX = mid ? { mid, players: [...(saved?.players || [])], subs: [...(saved?.subs || [])], c: saved?.captain || '', vc: saved?.vice || '', saved } : null;
   let tot = 0; past.forEach(m => { const p = fantasyPoints(G.FM[m.match_id], G.ix.result[m.match_id]); if (p) tot += p.total; });
   tot = Math.round(tot * 10) / 10;
   const fan = seasonTotals().fan, ri = fan.findIndex(r => r.me);
@@ -1035,24 +1051,31 @@ AFTER.fantasy = () => {
 function drawFX() {
   const el = $('#fxm'); if (!el || !FX) return;
   const keepCt = $('#fxct') && $('#fxct').innerHTML;
-  const m = G.ms.find(x => x.match_id === FX.mid), R = GR().fantasy, sq = squadOf(m);
-  const per = t => FX.players.filter(id => G.ix.player[id]?.team === t.name).length;
-  const ready = FX.players.length === R.size && FX.c && FX.vc && FX.c !== FX.vc;
-  const dirty = !FX.saved || JSON.stringify([...FX.players].sort()) !== JSON.stringify([...FX.saved.players].sort()) || FX.c !== FX.saved.captain || FX.vc !== FX.saved.vice;
+  const m = G.ms.find(x => x.match_id === FX.mid), R = fxRule(m), sq = squadOf(m);
+  FX.subs = FX.subs || []; if (!R.subs) FX.subs = [];
+  const all = [...FX.players, ...FX.subs], per = t => all.filter(id => G.ix.player[id]?.team === t.name).length;
+  const short = sq.filter(t => per(t) < R.minEach);
+  const ready = FX.players.length === R.size && FX.subs.length === R.subs && FX.c && FX.vc && FX.c !== FX.vc && !short.length;
+  const dirty = !FX.saved || JSON.stringify([...FX.players].sort()) !== JSON.stringify([...FX.saved.players].sort()) || JSON.stringify(FX.subs) !== JSON.stringify(FX.saved.subs || []) || FX.c !== FX.saved.captain || FX.vc !== FX.saved.vice;
+  const need = R.size - FX.players.length, needS = R.subs - FX.subs.length;
+  const hint = need > 0 ? `Pick ${need} more player${need === 1 ? '' : 's'}` : needS > 0 ? `Now pick ${needS} sub${needS === 1 ? '' : 's'}` : short.length ? `Need at least ${R.minEach} from ${esc(tcode(short[0].name))}` : !FX.c || !FX.vc ? 'Choose C and VC' : '';
   const hc = $('#fxh-c'), hv = $('#fxh-vc'), hr = $('#fxh-rem'), hm = $('#fxh-m');
   if (hc) hc.textContent = FX.c ? pname(FX.c) : 'Not chosen'; if (hv) hv.textContent = FX.vc ? pname(FX.vc) : 'Not chosen';
-  if (hr) hr.textContent = String(R.size - FX.players.length); if (hm) hm.textContent = `${tcode(m.team_a)} v ${tcode(m.team_b)}`;
+  if (hr) hr.textContent = String(R.total - all.length); if (hm) hm.textContent = `${tcode(m.team_a)} v ${tcode(m.team_b)}`;
   const recent = id => { const p = G.ix.player[id]; let last = null; G.feed.results.forEach(r => { if (r.points[id] != null && (r.a === p.team || r.b === p.team)) last = r.points[id]; }); return last; };
-  el.innerHTML = `<div class="fbar glass"><span class="count">${FX.players.length}<small>/${R.size}</small></span><span class="muted small">${FX.c ? 'C: ' + esc(pname(FX.c)) : 'Choose a captain'} · ${FX.vc ? 'VC: ' + esc(pname(FX.vc)) : 'and vice-captain'}</span><span class="sp"></span>
+  el.innerHTML = `<div class="fbar glass"><span class="count">${all.length}<small>/${R.total}</small></span><span class="muted small">${hint ? `<b style="color:var(--gold)">${hint}</b>` : `C: ${esc(pname(FX.c))} · VC: ${esc(pname(FX.vc))}${R.subs ? ` · Subs: ${FX.subs.map(pname).map(esc).join(', ')}` : ''}`}</span><span class="sp"></span>
       <span class="live small">● locks in ${left(lockAt(m) - Date.now())}</span><button class="btn gold" data-act="fxsave" ${ready && dirty ? '' : 'disabled'}>${FX.saved ? (dirty ? 'Update team' : 'Saved ✓') : 'Save team'}</button></div>
-    <section class="sec glass"><h3>Your ${R.size}</h3><p>Tap C or VC to choose your captain (2×) and vice-captain (1.5×).</p>${FX.saved ? `<p class="fx-edit">✏️ <b>To change your team:</b> tap <b>⇄ Swap</b> next to a player and choose who comes in. Tap <b>C</b> / <b>VC</b> to change captain. Then tap <b>Update team</b>. Open until ${esc(lockTxt(G.ms.find(x => x.match_id === FX.mid) || { starts_at: new Date().toISOString() }))}.</p>` : ''}
-      <div class="xi">${FX.players.length ? FX.players.map(id => `<span class="p">${esc(pname(id))} <span class="faint small">${esc(G.ix.player[id]?.code || '')}</span><button class="cv${FX.c === id ? ' on' : ''}" data-act="fxc" data-v="${esc(id)}" aria-label="Captain">C</button><button class="cv vc${FX.vc === id ? ' on' : ''}" data-act="fxvc" data-v="${esc(id)}" aria-label="Vice-captain">VC</button><button class="cv sw" data-act="fxswap" data-v="${esc(id)}" aria-label="Swap ${esc(pname(id))}">⇄ Swap</button></span>`).join('') : '<p class="faint">No players picked yet.</p>'}</div></section>
-    ${FX.players.length ? pitchHtml(m, { players: FX.players, captain: FX.c, vice: FX.vc }, null, `${S.profile.full_name.split(' ')[0]}’s team${FX.saved && !dirty ? ' · saved ✓' : ''}`) : ''}
+    <section class="sec glass"><h3>Your ${R.size}${R.subs ? ` + ${R.subs} subs` : ''}</h3><p>Tap C or VC to choose your captain (2×) and vice-captain (1.5×).${R.subs ? ` At least ${R.minEach} players from each team. If one of your ${R.size} doesn’t play, Sub 1 (then Sub 2) comes in automatically.` : ''}</p>${FX.saved ? `<p class="fx-edit">✏️ <b>To change your team:</b> tap <b>⇄ Swap</b> next to a player${R.subs ? ' or sub' : ''} and choose who comes in. Tap <b>C</b> / <b>VC</b> to change captain. Then tap <b>Update team</b>. Open until ${esc(lockTxt(G.ms.find(x => x.match_id === FX.mid) || { starts_at: new Date().toISOString() }))}.</p>` : ''}
+      <div class="xi">${FX.players.length ? FX.players.map(id => `<span class="p">${esc(pname(id))} <span class="faint small">${esc(G.ix.player[id]?.code || '')}</span><button class="cv${FX.c === id ? ' on' : ''}" data-act="fxc" data-v="${esc(id)}" aria-label="Captain">C</button><button class="cv vc${FX.vc === id ? ' on' : ''}" data-act="fxvc" data-v="${esc(id)}" aria-label="Vice-captain">VC</button><button class="cv sw" data-act="fxswap" data-v="${esc(id)}" aria-label="Swap ${esc(pname(id))}">⇄ Swap</button></span>`).join('') : '<p class="faint">No players picked yet.</p>'}</div>
+      ${R.subs ? `<h4 class="fx-subh">🔁 Subs <span class="faint small">come in if a starter doesn’t play</span></h4><div class="xi subs">${[0, 1].slice(0, R.subs).map(i => { const id = FX.subs[i];
+        return id ? `<span class="p sub"><i class="sn">Sub ${i + 1}</i>${esc(pname(id))} <span class="faint small">${esc(G.ix.player[id]?.code || '')}</span>${i ? `<button class="cv" data-act="fxsubup" data-v="${esc(id)}" aria-label="Make Sub 1">↑ Sub 1</button>` : ''}<button class="cv" data-act="fxtostart" data-v="${esc(id)}" aria-label="Move into playing ${R.size}">▲ Play</button><button class="cv sw" data-act="fxswap" data-v="${esc(id)}" aria-label="Swap ${esc(pname(id))}">⇄ Swap</button></span>`
+          : `<span class="p sub empty"><i class="sn">Sub ${i + 1}</i><span class="faint small">${FX.players.length < R.size ? `pick your ${R.size} first` : 'tap a player below'}</span></span>`; }).join('')}</div>` : ''}</section>
+    ${FX.players.length ? pitchHtml(m, { players: FX.players, subs: FX.subs, captain: FX.c, vice: FX.vc }, null, `${S.profile.full_name.split(' ')[0]}’s team${FX.saved && !dirty ? ' · saved ✓' : ''}`) : ''}
     ${FX.saved && !dirty ? `<div class="row" style="justify-content:center;margin:-4px 0 14px;flex-direction:column;align-items:center;gap:6px"><a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`🏏 I've created my team for ${istDay(m.starts_at)} LCL fantasy: ${tcode(m.team_a)} v ${tcode(m.team_b)} ⭐\nThink you can beat me? Come and make your team before ${new Date(lockAt(m)).toLocaleTimeString('en-US', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' })} IST 🔥\n\n👉 ${location.origin}/account`)}">📲 Challenge friends on WhatsApp</a><span class="faint small">Your players stay secret until the match starts.</span><span class="small" style="color:var(--gold)">✏️ Want changes? Tap a player to swap or pick a new C/VC, then <b>Update team</b> — open until ${esc(lockTxt(m))}.</span></div>` : ''}
     <div id="fxct"></div>
-    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr))">${sq.map(t => `<section class="sec glass"><h3>${esc(tcase(t.name))} <span class="faint small">${per(t)}/${R.max_one_team} picked</span></h3>
-      <div class="pool">${t.players.map(p => { const on = FX.players.includes(p.id), lp = recent(p.id);
-        return `<button class="pl${on ? ' on' : ''}" data-act="fxpick" data-v="${esc(p.id)}" aria-pressed="${on}">${p.photo ? `<img class="av" src="${esc(p.photo)}" alt="" loading="lazy" style="width:34px;height:34px">` : ''}<b>${esc(p.name)}${p.captain ? ' <span class="chip admin" style="font-size:10px">C</span>' : ''}</b><span class="faint small">${p.src === 'auction' ? 'Yet to play in S09' : lp != null ? `Last match: ${lp} pts` : ''}</span></button>`; }).join('')}</div></section>`).join('')}</div>`;
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr))">${sq.map(t => `<section class="sec glass"><h3>${esc(tcase(t.name))} <span class="faint small">${per(t)} picked${R.subs ? ` · min ${R.minEach}, max ${R.maxOne}` : ` · max ${R.maxOne}`}</span></h3>
+      <div class="pool">${t.players.map(p => { const on = FX.players.includes(p.id), sb = FX.subs.indexOf(p.id), lp = recent(p.id);
+        return `<button class="pl${on ? ' on' : ''}${sb >= 0 ? ' on sub' : ''}" data-act="fxpick" data-v="${esc(p.id)}" aria-pressed="${on || sb >= 0}">${sb >= 0 ? `<i class="pl-s">S${sb + 1}</i>` : ''}${p.photo ? `<img class="av" src="${esc(p.photo)}" alt="" loading="lazy" style="width:34px;height:34px">` : ''}<b>${esc(p.name)}${p.captain ? ' <span class="chip admin" style="font-size:10px">C</span>' : ''}</b><span class="faint small">${p.src === 'auction' ? 'Yet to play in S09' : lp != null ? `Last match: ${lp} pts` : ''}</span></button>`; }).join('')}</div></section>`).join('')}</div>`;
   if (keepCt) $('#fxct').innerHTML = keepCt; else drawContests();
 }
 // ---- gold coins (virtual, free, no cash value): 10 on first sign-in, +1 every 10 hours, Gold challenges cost 1, winners get 2
@@ -1136,10 +1159,10 @@ function fxPast(m) {
   const row = G.FM[m.match_id], r = G.ix.result[m.match_id], pts = fantasyPoints(row, r);
   return `<article class="match glass"><div class="meta"><span>${esc(tcode(m.team_a))} v ${esc(tcode(m.team_b))} · ${fmtDT(m.starts_at)}</span><span>${pts ? `<b style="color:var(--gold)">${pts.total} pts</b>` : 'Points after the scorecard'}</span></div>
     ${pitchHtml(m, row, pts, `${S.profile.full_name.split(' ')[0]}’s team`)}
-    ${Date.now() >= Date.parse(m.starts_at) ? `<div class="row" style="justify-content:center;margin:-4px 0 10px"><a class="btn sm" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`⭐ My LCL fantasy team · ${tcode(m.team_a)} v ${tcode(m.team_b)}${pts ? ` · ${pts.total} points` : ''}\n` + row.players.map(id => { const e = pts && pts.each.find(x => x.id === id); return `• ${pname(id)}${id === row.captain ? ' (C)' : id === row.vice ? ' (VC)' : ''}${e ? ` – ${e.pts}` : ''}`; }).join('\n') + `\n\n👉 ${location.origin}/account`)}">📲 Share my team</a></div>` : '<p class="faint small" style="text-align:center;margin:-4px 0 10px">🔒 Team locked · you can share it once the match starts</p>'}
+    ${Date.now() >= Date.parse(m.starts_at) ? `<div class="row" style="justify-content:center;margin:-4px 0 10px"><a class="btn sm" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`⭐ My LCL fantasy team · ${tcode(m.team_a)} v ${tcode(m.team_b)}${pts ? ` · ${pts.total} points` : ''}\n` + row.players.map(id => { const e = pts && pts.each.find(x => x.id === id); return `• ${pname(id)}${id === row.captain ? ' (C)' : id === row.vice ? ' (VC)' : ''}${e ? ` – ${e.pts}` : ''}`; }).join('\n') + ((row.subs || []).length ? '\nSubs: ' + row.subs.map(pname).join(', ') : '') + `\n\n👉 ${location.origin}/account`)}">📲 Share my team</a></div>` : '<p class="faint small" style="text-align:center;margin:-4px 0 10px">🔒 Team locked · you can share it once the match starts</p>'}
     ${contestResults(m)}
-    <details class="fxg-more"><summary>Score details</summary><div class="list">${row.players.map(id => { const e = pts && pts.each.find(x => x.id === id), ln = r && r.lines[id];
-      return `<div class="kvl"><span>${esc(pname(id))}${id === row.captain ? ' <span class="chip admin" style="font-size:10px">C</span>' : id === row.vice ? ' <span class="chip" style="font-size:10px">VC</span>' : ''}${ln ? ` <span class="faint small">${ln.r != null ? `${ln.r}(${ln.b})` : ''}${ln.w != null ? ` ${ln.w}/${ln.rc}` : ''}</span>` : ''}</span><span>${e ? `${e.pts}${e.m !== 1 ? ` <span class="faint small">(${e.base}×${e.m})</span>` : ''}` : r ? '<span class="faint">0 · didn’t play</span>' : '—'}</span></div>`; }).join('')}</div></details></article>`;
+    <details class="fxg-more"><summary>Score details</summary><div class="list">${[...row.players, ...(row.subs || [])].map((id, k) => { const e = pts && pts.each.find(x => x.id === id), ln = r && r.lines[id], isSub = k >= row.players.length, rep = pts && pts.each.find(x => x.for === id);
+      return `<div class="kvl"><span>${esc(pname(id))}${id === row.captain ? ' <span class="chip admin" style="font-size:10px">C</span>' : id === row.vice ? ' <span class="chip" style="font-size:10px">VC</span>' : ''}${isSub ? ` <span class="chip" style="font-size:10px">Sub ${k - row.players.length + 1}</span>${e ? ` <span class="faint small">in for ${esc(pname(e.for))}</span>` : ''}` : ''}${ln ? ` <span class="faint small">${ln.r != null ? `${ln.r}(${ln.b})` : ''}${ln.w != null ? ` ${ln.w}/${ln.rc}` : ''}</span>` : ''}</span><span>${e ? `${e.pts}${e.m !== 1 ? ` <span class="faint small">(${e.base}×${e.m})</span>` : ''}` : r ? (isSub ? '<span class="faint">not needed</span>' : `<span class="faint">didn’t play${rep ? ` → ${esc(pname(rep.id))}` : ' · 0'}</span>`) : '—'}</span></div>`; }).join('')}</div></details></article>`;
 }
 
 // ---- Leaderboard (season)
@@ -1162,7 +1185,8 @@ async function syncFixtures(quiet) {
   const feed = await loadFeed(), have = Object.fromEntries((await api.allMatches()).map(m => [m.match_id, m]));
   const rows = [];
   feed.fixtures.filter(f => f.teams_known && f.start && Date.parse(f.start) > Date.now()).forEach(f => {
-    const row = { match_id: f.id, title: 'LCL S09 · ' + f.title, team_a: f.a, team_b: f.b, starts_at: new Date(f.start).toISOString() }, h = have[f.id];
+    const fm = String(f.format || f.type || ''), pl = +f.playing || (/T10/i.test(fm) ? 10 : /T20|ODI|Test/i.test(fm) ? 11 : 6);
+    const row = { match_id: f.id, title: 'LCL S09 · ' + f.title, team_a: f.a, team_b: f.b, starts_at: new Date(f.start).toISOString(), ...(pl > 6 ? { playing: pl } : {}) }, h = have[f.id];
     if (!h) rows.push({ ...row, open: true, result: null });
     else if (Date.parse(h.starts_at) !== Date.parse(row.starts_at) || h.team_a !== row.team_a || h.team_b !== row.team_b || h.title !== row.title) rows.push({ ...h, ...row });
   });
@@ -1176,34 +1200,45 @@ document.addEventListener('change', e => {
   const s = e.target.closest && e.target.closest('[data-g]');
   if (s && G) { const d = G.draft[s.dataset.m]; d[s.dataset.g] = s.value; const b = $(`[data-act=gsave][data-m="${CSS.escape(s.dataset.m)}"]`), mine = G.P[s.dataset.m] || {}; if (b) b.disabled = !(d.pick && ['pick', 'potm', 'top_bat', 'top_bowl'].some(k => (d[k] || '') !== (mine[k] || ''))); return; }
   const fm = e.target.closest && e.target.closest('[data-fxm]');
-  if (fm && G) { const saved = G.FM[fm.value]; FX = { mid: fm.value, players: [...(saved?.players || [])], c: saved?.captain || '', vc: saved?.vice || '', saved }; drawFX(); }
+  if (fm && G) { const saved = G.FM[fm.value]; FX = { mid: fm.value, players: [...(saved?.players || [])], subs: [...(saved?.subs || [])], c: saved?.captain || '', vc: saved?.vice || '', saved }; drawFX(); }
 });
 async function gamesClick(act, el, v) {
   if (act === 'gpick') { const d = G.draft[el.dataset.m]; d.pick = v; const card = el.closest('.match'); $$('.pick', card).forEach(b => { const on = b.dataset.v === v; b.classList.toggle('me', on); b.setAttribute('aria-pressed', on); }); const b = $('[data-act=gsave]', card), mine = G.P[el.dataset.m] || {}; b.disabled = !['pick', 'potm', 'top_bat', 'top_bowl'].some(k => (d[k] || '') !== (mine[k] || '')); return true; }
   if (act === 'gsave') { const m = el.dataset.m, d = G.draft[m]; busy(el, true); await api.savePrediction({ match_id: m, pick: d.pick, potm: d.potm || null, top_bat: d.top_bat || null, top_bowl: d.top_bowl || null }); delete G.draft[m]; toast('Your picks are saved', 'ok'); showTab(); return true; }
+  if (act === 'fxsubup') { FX.subs = [v, ...FX.subs.filter(x => x !== v)]; drawFX(); return true; }
+  if (act === 'fxtostart') {
+    const out = await modal(`<div class="sw"><h4>Bring ${esc(pname(v))} into your playing ${FX.players.length}</h4><p class="muted small">Who goes to the bench? They take ${esc(pname(v))}’s sub place.</p><div class="sw-l">${FX.players.map(id => `<button type="button" class="sw-p" data-v="${esc(id)}"><span><b>${esc(pname(id))}</b><small>${id === FX.c ? 'Captain — you’ll need a new C' : id === FX.vc ? 'Vice-captain — you’ll need a new VC' : esc(G.ix.player[id]?.code || '')}</small></span></button>`).join('')}</div><div class="row" style="margin-top:12px"><button class="btn" data-v="">Cancel</button></div></div>`);
+    if (!out) return true;
+    FX.players[FX.players.indexOf(out)] = v; FX.subs[FX.subs.indexOf(v)] = out; if (FX.c === out) FX.c = ''; if (FX.vc === out) FX.vc = '';
+    drawFX(); toast(`${pname(v)} is in your playing ${FX.players.length} · ${pname(out)} is now a sub`, 'ok'); return true;
+  }
   if (act === 'fxswap') {
-    const R = GR().fantasy, m = G.ms.find(x => x.match_id === FX.mid), out = v, outP = G.ix.player[out] || {};
+    const m = G.ms.find(x => x.match_id === FX.mid), R0 = fxRule(m), R = { max_one_team: R0.maxOne }, out = v, isSub = (FX.subs || []).includes(out), all = [...FX.players, ...(FX.subs || [])];
     const role = FX.c === out ? ' (C)' : FX.vc === out ? ' (VC)' : '';
     const recent = id => { const p = G.ix.player[id]; let last = null; G.feed.results.forEach(r => { if (r.points[id] != null && (r.a === p.team || r.b === p.team)) last = r.points[id]; }); return last; };
-    const teams = squadOf(m).map(t => { const n = FX.players.filter(id => id !== out && G.ix.player[id]?.team === t.name).length, full = n >= R.max_one_team;
-      const opts = t.players.filter(p => !FX.players.includes(p.id));
-      return `<div class="sw-t"><b>${esc(tcase(t.name))}</b>${full ? `<span class="faint small">max ${R.max_one_team} from one team</span>` : ''}</div><div class="sw-l">${opts.map(p => { const lp = recent(p.id);
+    const teams = squadOf(m).map(t => { const n = all.filter(id => id !== out && G.ix.player[id]?.team === t.name).length, full = n >= R.max_one_team;
+      const opts = t.players.filter(p => !all.includes(p.id));
+      return `<div class="sw-t"><b>${esc(tcase(t.name))}</b>${full ? `<span class="faint small">${R0.subs ? `need ${R0.minEach} from the other team` : `max ${R.max_one_team} from one team`}</span>` : ''}</div><div class="sw-l">${opts.map(p => { const lp = recent(p.id);
         return `<button type="button" class="sw-p" data-v="${esc(p.id)}" ${full ? 'disabled' : ''}>${p.photo ? `<img src="${esc(p.photo)}" alt="" loading="lazy">` : `<span class="sw-i">${esc(initials(p.name))}</span>`}<span><b>${esc(p.name)}</b><small>${p.src === 'auction' ? 'Yet to play in S09' : lp != null ? `Last match: ${lp} pts` : ''}</small></span></button>`; }).join('') || '<p class="faint small">Everyone from this team is already in your 6.</p>'}</div>`; }).join('');
     const pick = await modal(`<div class="sw"><h4>Swap ${esc(pname(out))}${role}</h4><p class="muted small">Tap the player who comes in.${role ? ` They become your ${role.includes('VC') ? 'vice-captain' : 'captain'}.` : ''}</p>${teams}
       <div class="row" style="justify-content:space-between;margin-top:12px"><button class="btn" data-v="">Cancel</button><button class="btn sm" data-v="__rm">Just remove ${esc(pname(out))}</button></div></div>`, { check: b => !b.disabled });
     if (!pick) return true;
+    if (isSub) { const k = FX.subs.indexOf(out); if (pick === '__rm') FX.subs.splice(k, 1); else FX.subs[k] = pick; drawFX(); if (pick !== '__rm') toast(`${pname(out)} ⇄ ${pname(pick)} · tap Update team to save`, 'ok'); return true; }
     const i = FX.players.indexOf(out);
     if (pick === '__rm') { FX.players.splice(i, 1); if (FX.c === out) FX.c = ''; if (FX.vc === out) FX.vc = ''; toast('Removed. Pick a new player from the lists below.', 'ok'); drawFX(); setTimeout(() => $('#fxm .pool')?.closest('.grid')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60); return true; }
     FX.players[i] = pick; if (FX.c === out) FX.c = pick; if (FX.vc === out) FX.vc = pick;
     drawFX(); toast(`${pname(out)} ⇄ ${pname(pick)} · tap Update team to save`, 'ok'); return true;
   }
   if (act === 'fxpick') {
-    const R = GR().fantasy, i = FX.players.indexOf(v);
+    const R = fxRule(G.ms.find(x => x.match_id === FX.mid)), i = FX.players.indexOf(v), j = (FX.subs || []).indexOf(v);
+    const all = [...FX.players, ...(FX.subs || [])], tm = G.ix.player[v]?.team;
     if (i >= 0) { FX.players.splice(i, 1); if (FX.c === v) FX.c = ''; if (FX.vc === v) FX.vc = ''; }
-    else if (FX.players.length >= R.size) toast(`You already have ${R.size} players — remove one first.`, 'err');
-    else if (FX.players.filter(id => G.ix.player[id]?.team === G.ix.player[v]?.team).length >= R.max_one_team) toast(`At most ${R.max_one_team} players from one team.`, 'err');
-    else FX.players.push(v);
-    drawFX(); if (FX.players.length === R.size && i < 0) setTimeout(() => $('#fxm .xi')?.closest('section')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60); return true;
+    else if (j >= 0) FX.subs.splice(j, 1);
+    else if (all.length >= R.total) toast(`Your ${R.subs ? `${R.size} + ${R.subs} subs are` : `${R.size} players are`} full — tap ⇄ Swap to change someone.`, 'err');
+    else if (all.filter(id => G.ix.player[id]?.team === tm).length >= R.maxOne) toast(R.subs ? `At least ${R.minEach} players must come from each team (max ${R.maxOne} from one team).` : `At most ${R.maxOne} players from one team.`, 'err');
+    else if (FX.players.length < R.size) FX.players.push(v);
+    else { FX.subs = FX.subs || []; FX.subs.push(v); }
+    drawFX(); if (FX.players.length + (FX.subs || []).length === R.total && i < 0 && j < 0) setTimeout(() => $('#fxm .xi')?.closest('section')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60); return true;
   }
   if (act === 'ctjoin') { busy(el, true); try { await api.joinContest(FX.mid, +v); toast(`You joined a ${v}-player contest ✓`, 'ok'); refreshWallet(false); } catch (e) { toast(e.message, 'err'); } $('#fxct').innerHTML = ''; drawContests(); return true; }
   if (act === 'ctnew') { busy(el, true); try { const code = await api.createChallenge(FX.mid, +v); toast(`Challenge created: code ${code}. Send it to your friends!`, 'ok'); refreshWallet(false); } catch (e) { toast(e.message, 'err'); } $('#fxct').innerHTML = ''; drawContests(); return true; }
@@ -1212,7 +1247,7 @@ async function gamesClick(act, el, v) {
   if (act === 'fxlist') { S.cache.fxView = 'list'; window.scrollTo({ top: 0, behavior: 'smooth' }); showTab(); return true; }
   if (act === 'fxc') { FX.c = v; if (FX.vc === v) FX.vc = ''; drawFX(); return true; }
   if (act === 'fxvc') { FX.vc = v; if (FX.c === v) FX.c = ''; drawFX(); return true; }
-  if (act === 'fxsave') { busy(el, true); await api.saveFantasyMatch({ match_id: FX.mid, players: FX.players, captain: FX.c, vice: FX.vc }); toast(`Team saved ✓ You can change it any time until ${lockTxt(G.ms.find(x => x.match_id === FX.mid) || { starts_at: new Date().toISOString() })}`, 'ok'); const pend = ls.get('lcl.join'); if (pend) return joinByCode(pend), true; showTab(); return true; }
+  if (act === 'fxsave') { busy(el, true); await api.saveFantasyMatch({ match_id: FX.mid, players: FX.players, ...(FX.subs && FX.subs.length ? { subs: FX.subs } : {}), captain: FX.c, vice: FX.vc }); toast(`Team saved ✓ You can change it any time until ${lockTxt(G.ms.find(x => x.match_id === FX.mid) || { starts_at: new Date().toISOString() })}`, 'ok'); const pend = ls.get('lcl.join'); if (pend) return joinByCode(pend), true; showTab(); return true; }
   if (act === 'fsync') { busy(el, true); await syncFixtures(false); showTab(); return true; }
   return false;
 }

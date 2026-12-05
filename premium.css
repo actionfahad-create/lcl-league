@@ -281,3 +281,15 @@ nav.tabs{background:rgba(6,14,36,.97);-webkit-backdrop-filter:blur(12px);backdro
 .ct-ms{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;padding-top:10px;border-top:1px dashed rgba(255,255,255,.12)}
 .ct-m{font-size:12px;padding:4px 10px;border-radius:999px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12)}
 .ct-m.me{background:rgba(255,196,0,.18);border-color:rgba(255,196,0,.5);color:#ffd54a;font-weight:700}
+/* ---- fantasy subs */
+.fx-subh{margin:16px 0 8px;font-size:15px;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.xi.subs .p.sub{border-style:dashed;border-color:rgba(120,200,255,.45)}
+.xi.subs .p.empty{opacity:.75}
+.sn{font-style:normal;font-size:11px;font-weight:800;padding:2px 8px;border-radius:999px;background:rgba(120,200,255,.18);color:#8fd3ff;margin-right:4px}
+.pl{position:relative}.pl.sub{outline:2px dashed rgba(120,200,255,.6)}
+.pl-s{position:absolute;top:4px;right:6px;font-style:normal;font-size:10px;font-weight:800;color:#8fd3ff}
+.fxg-bench{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:12px;padding:10px 12px 4px;background:rgba(0,0,0,.25);border-top:1px dashed rgba(255,255,255,.25)}
+.fxg-bench .fxg-lbl{position:static;transform:none}
+.pi.sub{opacity:.8}.pi.sub.in{opacity:1}
+.pi-b.s{background:#1f6feb!important;color:#fff}
+.xi.subs .cv:not(.sw){width:auto;padding:0 10px;white-space:nowrap;font-size:12px}
