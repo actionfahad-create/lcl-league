@@ -1,5 +1,6 @@
 -- LCL fantasy: up to 4 teams per match, each contest entered with one chosen team, selection % per player,
--- and from 6 Dec entry levels of 1 / 3 / 5 / 10 / 50 coins for every battle (prize = fee x2 / x3 / x5 for 3 / 5 / 10 players).
+-- and from 6 Dec entry levels of 1 / 3 / 5 / 10 / 50 coins for every battle (prize = fee x2 / x3 / x5 for 3 / 5 / 10 players),
+-- plus a 2-player battle with entries 2 / 4 / 6 / 10 / 50 (prize = fee x1.5; a tie gives both their entry back).
 -- Also includes: leave a contest that isn't full, and seeing others' teams from the lock (30 min before start from 6 Dec).
 -- ONE file, safe to run again.
 
@@ -82,8 +83,13 @@ drop function if exists public.fc_lcl_join();
 create or replace function public.fc_tiers(m text) returns int[] language sql stable security definer set search_path = public as $$
   select case when coalesce(public.fc_fee(m), 1) > 0 then array[1, 3, 5, 10, 50] else array[0] end;
 $$;
+-- entry levels for one battle size (2-player battles only on paid matches)
+create or replace function public.fc_tiers_s(m text, sz int) returns int[] language sql stable security definer set search_path = public as $$
+  select case when sz = 2 then case when coalesce(public.fc_fee(m), 1) > 0 then array[2, 4, 6, 10, 50] else array[]::int[] end
+              else public.fc_tiers(m) end;
+$$;
 create or replace function public.fc_prize2(sz int, fee int) returns int language sql immutable as $$
-  select public.fc_prize(sz) * greatest(coalesce(fee, 0), 1);
+  select case when sz = 2 then floor(coalesce(fee, 0) * 1.5)::int else public.fc_prize(sz) * greatest(coalesce(fee, 0), 1) end;
 $$;
 
 drop function if exists public.contest_status(text);
@@ -93,13 +99,13 @@ language sql stable security definer set search_path = public as $$
   with cnt as (select f.id, f.size, f.fee, (select count(*)::int from public.fantasy_contest_entries e where e.contest_id = f.id) n,
                       exists (select 1 from public.fantasy_contest_entries e where e.contest_id = f.id and e.user_id = auth.uid()) me,
                       row_number() over (partition by f.size, f.fee order by f.id)::int no
-               from public.fantasy_contests f where f.match_id = p_match and f.code is null and f.size in (3, 5, 10)),
+               from public.fantasy_contests f where f.match_id = p_match and f.code is null and f.size in (2, 3, 5, 10)),
        op as (select distinct on (size, fee) * from cnt where n < size order by size, fee, id)
   select s.s, t.t,
          (select count(*)::int from cnt where cnt.size = s.s and cnt.fee = t.t and cnt.me),
          (select count(*)::int from cnt where cnt.size = s.s and cnt.fee = t.t),
          op.id, coalesce(op.n, 0), coalesce(op.me, false), op.no
-  from unnest(array[3, 5, 10]) s(s) cross join unnest(public.fc_tiers(p_match)) t(t)
+  from unnest(array[2, 3, 5, 10]) s(s) cross join lateral unnest(public.fc_tiers_s(p_match, s.s)) t(t)
   left join op on op.size = s.s and op.fee = t.t
   where auth.uid() is not null
   order by s.s, t.t;
@@ -110,10 +116,10 @@ drop function if exists public.join_contest(text, int);
 drop function if exists public.join_contest(text, int, int);
 create or replace function public.join_contest(p_match text, p_size int, p_team int default 1, p_fee int default null) returns bigint
 language plpgsql security definer set search_path = public as $$
-declare c bigint; vf int := coalesce(p_fee, (public.fc_tiers(p_match))[1]); mine int; total int; me_in boolean; k int;
+declare c bigint; vf int := coalesce(p_fee, (public.fc_tiers_s(p_match, p_size))[1]); mine int; total int; me_in boolean; k int;
 begin
-  if not (vf = any (public.fc_tiers(p_match))) then raise exception 'Choose an entry of 1, 3, 5, 10 or 50 coins.'; end if;
-  if p_size not in (3, 5, 10) then raise exception 'Choose a 3, 5 or 10 player contest.'; end if;
+  if p_size not in (2, 3, 5, 10) then raise exception 'Choose a 2, 3, 5 or 10 player contest.'; end if;
+  if vf is null or not (vf = any (public.fc_tiers_s(p_match, p_size))) then raise exception 'That entry is not available for this battle.'; end if;
   if not public.fc_can_enter(p_match) or not public.fm_has_team(p_match, p_team) then raise exception 'Save your team first (players, captain and vice-captain). Contests close when the match locks.'; end if;
   if now() >= public.lock_at(p_match) then raise exception 'The match has locked.'; end if;
   perform pg_advisory_xact_lock(hashtext(p_match || ':' || p_size));
@@ -124,10 +130,10 @@ begin
          (select count(*) from public.fantasy_contests g where g.match_id = f.match_id and g.size = f.size and g.fee = f.fee and g.code is null and g.id <= f.id)
     into c, vf, me_in, k
     from public.fantasy_contests f
-    where f.match_id = p_match and f.size = p_size and f.fee = coalesce(p_fee, (public.fc_tiers(p_match))[1]) and f.code is null
+    where f.match_id = p_match and f.size = p_size and f.fee = coalesce(p_fee, (public.fc_tiers_s(p_match, p_size))[1]) and f.code is null
       and (select count(*) from public.fantasy_contest_entries e where e.contest_id = f.id) < f.size
     order by f.id limit 1;
-  vf := coalesce(vf, p_fee, (public.fc_tiers(p_match))[1]);
+  vf := coalesce(vf, p_fee, (public.fc_tiers_s(p_match, p_size))[1]);
   if c is not null and me_in then raise exception 'You are in %-player contest #% already. The next one opens when #% is full.', p_size, k, k; end if;
   if c is null then
     select count(*) into total from public.fantasy_contests where match_id = p_match and size = p_size and fee = vf and code is null;
@@ -143,10 +149,10 @@ drop function if exists public.create_challenge(text, int);
 drop function if exists public.create_challenge(text, int, int);
 create or replace function public.create_challenge(p_match text, p_size int, p_team int default 1, p_fee int default null) returns text
 language plpgsql security definer set search_path = public as $$
-declare c bigint; k text; vf int := coalesce(p_fee, (public.fc_tiers(p_match))[1]);
+declare c bigint; k text; vf int := coalesce(p_fee, (public.fc_tiers_s(p_match, p_size))[1]);
 begin
-  if not (vf = any (public.fc_tiers(p_match))) then raise exception 'Choose an entry of 1, 3, 5, 10 or 50 coins.'; end if;
-  if p_size not in (3, 5, 10) then raise exception 'Choose 3, 5 or 10 players.'; end if;
+  if p_size not in (2, 3, 5, 10) then raise exception 'Choose 2, 3, 5 or 10 players.'; end if;
+  if vf is null or not (vf = any (public.fc_tiers_s(p_match, p_size))) then raise exception 'That entry is not available for this challenge.'; end if;
   if not public.fc_can_enter(p_match) or not public.fm_has_team(p_match, p_team) then raise exception 'Save your team first. Contests close when the match locks.'; end if;
   if now() >= public.lock_at(p_match) then raise exception 'The match has locked.'; end if;
   if (select count(*) from public.fantasy_contests where match_id = p_match and created_by = auth.uid() and code is not null) >= 5 then raise exception 'You can create up to 5 challenges per match.'; end if;
@@ -272,10 +278,16 @@ language plpgsql security definer set search_path = public as $$
 declare f public.fantasy_contests; n int := 0; r record;
 begin
   for f in select * from public.fantasy_contests where match_id = p_match and settled_at is null for update loop
-    if (select count(*) from public.fantasy_contest_entries where contest_id = f.id) < 3 then
+    if (select count(*) from public.fantasy_contest_entries where contest_id = f.id) < least(f.size, 3) then
       if f.fee > 0 then for r in select distinct user_id from public.fantasy_contest_entries where contest_id = f.id loop
         perform public.coin_move(r.user_id, f.fee, 'refund', f.id);
       end loop; end if;
+    elsif f.size = 2 and (select count(distinct coalesce(public.fm_score(t.players, t.subs, t.captain, t.vice, p_points), 0))
+                          from public.fantasy_contest_entries e left join public.fantasy_match_teams t on t.match_id = f.match_id and t.user_id = e.user_id and t.team_no = e.team_no
+                          where e.contest_id = f.id) = 1 then
+      for r in select distinct user_id from public.fantasy_contest_entries where contest_id = f.id loop
+        perform public.coin_move(r.user_id, f.fee, 'refund', f.id);   -- 2-player tie: both get their entry back
+      end loop;
     elsif public.fc_prize2(f.size, f.fee) > 0 then
       for r in with sc as (
           select e.user_id, coalesce(public.fm_score(t.players, t.subs, t.captain, t.vice, p_points), 0) pts
@@ -292,6 +304,6 @@ begin
 end $$;
 revoke all on function public.settle_core(text, jsonb) from public, anon, authenticated;
 
-grant execute on function public.contest_status(text), public.fc_tiers(text), public.join_contest(text, int, int, int), public.create_challenge(text, int, int, int), public.join_challenge(text, int),
+grant execute on function public.contest_status(text), public.fc_tiers(text), public.fc_tiers_s(text, int), public.join_contest(text, int, int, int), public.create_challenge(text, int, int, int), public.join_challenge(text, int),
   public.switch_contest_team(bigint, int), public.leave_contest(bigint), public.delete_team(text, int), public.pick_stats(text),
   public.games_fantasy(), public.contest_board(), public.my_contests(), public.fm_has_team(text, int) to authenticated;
