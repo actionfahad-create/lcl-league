@@ -614,7 +614,9 @@ VIEWS.home = async () => {
       <h2>${esc(next.team_a)} <span style="color:var(--gold)">vs</span> ${esc(next.team_b)}</h2>
       <div class="cd" data-until="${esc(next.starts_at)}">
         <div><b data-u="d">--</b><small>Days</small></div><div><b data-u="h">--</b><small>Hours</small></div>
-        <div><b data-u="m">--</b><small>Min</small></div><div><b data-u="s">--</b><small>Sec</small></div></div></section>`
+        <div><b data-u="m">--</b><small>Min</small></div><div><b data-u="s">--</b><small>Sec</small></div></div>
+      ${GS && GS.ms.some(x => x.match_id === next.match_id) ? `<div class="nx-act"><button type="button" class="btn ${GS.P[next.match_id] ? '' : 'gold'}" data-act="tab" data-v="predict">🎯 ${GS.P[next.match_id] ? 'Prediction saved ✓ · edit' : 'Predict this match'}</button>
+        <button type="button" class="btn ${GS.FM[next.match_id] ? '' : 'gold'}" data-act="fxopen" data-v="${esc(next.match_id)}">⭐ ${GS.FM[next.match_id] ? 'Team saved ✓ · edit' : 'Pick your fantasy team'}</button></div>` : ''}</section>`
     : `<section class="banner wide2" style="grid-column:1/-1"><div class="k">Next LCL match</div><h2>Fixtures announced soon</h2></section>`;
 
   const voteCard = m => {
@@ -1012,6 +1014,7 @@ function drawFX() {
     <section class="sec glass"><h3>Your ${R.size}</h3><p>Tap C or VC to choose your captain (2×) and vice-captain (1.5×).</p>
       <div class="xi">${FX.players.length ? FX.players.map(id => `<span class="p">${esc(pname(id))} <span class="faint small">${esc(G.ix.player[id]?.code || '')}</span><button class="cv${FX.c === id ? ' on' : ''}" data-act="fxc" data-v="${esc(id)}" aria-label="Captain">C</button><button class="cv vc${FX.vc === id ? ' on' : ''}" data-act="fxvc" data-v="${esc(id)}" aria-label="Vice-captain">VC</button><button class="cv" data-act="fxpick" data-v="${esc(id)}" aria-label="Remove">✕</button></span>`).join('') : '<p class="faint">No players picked yet.</p>'}</div></section>
     ${FX.players.length ? pitchHtml(m, { players: FX.players, captain: FX.c, vice: FX.vc }, null, `${S.profile.full_name.split(' ')[0]}’s team${FX.saved && !dirty ? ' · saved ✓' : ''}`) : ''}
+    ${FX.saved && !dirty ? `<div class="row" style="justify-content:center;margin:-4px 0 14px"><a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`⭐ My LCL fantasy team · ${tcode(m.team_a)} v ${tcode(m.team_b)}\n` + FX.players.map(id => `• ${pname(id)}${id === FX.c ? ' (C)' : id === FX.vc ? ' (VC)' : ''}`).join('\n') + `\n\nPick yours: ${location.origin}/account`)}">📲 Share my team on WhatsApp</a></div>` : ''}
     <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr))">${sq.map(t => `<section class="sec glass"><h3>${esc(tcase(t.name))} <span class="faint small">${per(t)}/${R.max_one_team} picked</span></h3>
       <div class="pool">${t.players.map(p => { const on = FX.players.includes(p.id), lp = recent(p.id);
         return `<button class="pl${on ? ' on' : ''}" data-act="fxpick" data-v="${esc(p.id)}" aria-pressed="${on}">${p.photo ? `<img class="av" src="${esc(p.photo)}" alt="" loading="lazy" style="width:34px;height:34px">` : ''}<b>${esc(p.name)}${p.captain ? ' <span class="chip admin" style="font-size:10px">C</span>' : ''}</b><span class="faint small">${p.src === 'auction' ? 'Yet to play in S09' : lp != null ? `Last match: ${lp} pts` : ''}</span></button>`; }).join('')}</div></section>`).join('')}</div>`;
@@ -1069,7 +1072,7 @@ async function gamesClick(act, el, v) {
     else FX.players.push(v);
     drawFX(); return true;
   }
-  if (act === 'fxopen') { S.cache.fxMid = v; S.cache.fxView = 'build'; window.scrollTo({ top: 0, behavior: 'smooth' }); showTab(); return true; }
+  if (act === 'fxopen') { S.cache.fxMid = v; S.cache.fxView = 'build'; S.tab = 'fantasy'; window.scrollTo({ top: 0, behavior: 'smooth' }); showTab(); return true; }
   if (act === 'fxlist') { S.cache.fxView = 'list'; window.scrollTo({ top: 0, behavior: 'smooth' }); showTab(); return true; }
   if (act === 'fxc') { FX.c = v; if (FX.vc === v) FX.vc = ''; drawFX(); return true; }
   if (act === 'fxvc') { FX.vc = v; if (FX.c === v) FX.c = ''; drawFX(); return true; }
