@@ -6597,7 +6597,7 @@ function homeCompact(M, up, running) {
       ${cutAt ? `<p class="small muted" style="margin:8px 0 0">Top ${q} (above the gold line) go through to the next round. Level points: wins, then NRR.</p>` : ''}</div></section>`;
   }).join('');
   setTimeout(() => { try { tourShow(); } catch (_) { } }, 1200);
-  return `<div class="home"><h1 class="sr-only">Legendary Cricket League: next matches, points table and news</h1>${installTip()}${(() => { try { return myTeamCard(M, up, lg.filter(hasFx)[0] || lg[0]); } catch (e) { console.error(e); return ''; } })()}${next2.length ? next2.map(card).join('') : '<section class="sec"><div class="empty">No upcoming fixtures.</div></section>'}${awaitedHtml()}${tables}${awardsHome()}${homeNews()}</div>`;
+  return `<div class="home"><h1 class="sr-only">Legendary Cricket League: next matches, points table and news</h1>${(() => { try { return celHtml(); } catch (_) { return ''; } })()}${installTip()}${(() => { try { return myTeamCard(M, up, lg.filter(hasFx)[0] || lg[0]); } catch (e) { console.error(e); return ''; } })()}${next2.length ? next2.map(card).join('') : '<section class="sec"><div class="empty">No upcoming fixtures.</div></section>'}${awaitedHtml()}${tables}${awardsHome()}${homeNews()}</div>`;
 }
 // 5. "Follow your team": the visitor's team first on the home page (saved on this device)
 function myTeamCard(M, up, T) {
