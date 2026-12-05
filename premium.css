@@ -394,3 +394,14 @@ nav.tabs{background:rgba(6,14,36,.97);-webkit-backdrop-filter:blur(12px);backdro
 .tiers button.on{background:linear-gradient(180deg,#ffd54a,#f4b400);color:#1a1300;border-color:#ffd54a}.tiers button.on small{color:#4a3a00}
 .tiers button i{position:absolute;top:-6px;right:-4px;font-style:normal;font-size:10px;background:#22c55e;color:#fff;border-radius:999px;padding:1px 5px}
 .sw-p[disabled]{opacity:.45}
+/* ---- dream team + player points */
+.pp-l{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:3px}
+.pp-l li{display:grid;grid-template-columns:26px 1fr auto;gap:8px;align-items:center;padding:6px 10px;border-radius:10px;background:rgba(255,255,255,.04)}
+.pp-l li.dt{background:rgba(255,196,0,.1);border:1px solid rgba(255,196,0,.35)}
+.pp-r{font-weight:800;color:#ffd54a;text-align:center}.pp-n{display:flex;flex-wrap:wrap;gap:4px;align-items:baseline}.pp-n small{flex-basis:100%;color:var(--muted,#9aa);font-size:12px}
+.pp-p{font-size:16px}
+.fx-tabs button{padding:12px 6px;font-size:14px}
+.pt-f{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 10px}
+.pt-f button{padding:6px 12px;border-radius:999px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.05);color:inherit;font:inherit;font-weight:700;font-size:13px;cursor:pointer}
+.pt-f button.on{background:#ffd54a;color:#1a1300;border-color:#ffd54a}
+.pt-w{overflow-x:auto}.t4-board.pt td,.t4-board.pt th{white-space:nowrap}

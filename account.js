@@ -1077,9 +1077,10 @@ VIEWS.fantasy = async () => {
     return `<div class="fxb-bar"><button type="button" class="fxb-back" data-act="fxlist">← All upcoming matches</button><span>${tBadge(m.team_a)} ${esc(tcode(m.team_a))} v ${esc(tcode(m.team_b))} ${tBadge(m.team_b)}</span></div>` + fxh + `<div id="fxm"></div>`; }
   const nx = open[0], savedN = open.filter(m => G.FM[m.match_id]).length;
   const fxhL = fxh.replace(/<div><small>Captain<\/small>[\s\S]*<\/div><\/div><\/section>$/, `<div><small>Teams saved</small><b>${savedN}/${open.length}</b><span>open matches</span></div></div></section>`);
-  const finN = G.ms.filter(m => !isOpen(m)).length, tab = S.cache.fxTab === 'fin' ? 'fin' : 'up';
-  const tabs = `<div class="fx-tabs" role="tablist"><button type="button" role="tab" class="${tab === 'up' ? 'on' : ''}" data-act="fxtab" data-v="up">📅 Upcoming <small>${open.length}</small></button><button type="button" role="tab" class="${tab === 'fin' ? 'on' : ''}" data-act="fxtab" data-v="fin">🏁 Finished <small>${finN}</small></button></div>`;
+  const finN = G.ms.filter(m => !isOpen(m)).length, tab = ['fin', 'pts'].includes(S.cache.fxTab) ? S.cache.fxTab : 'up';
+  const tabs = `<div class="fx-tabs" role="tablist"><button type="button" role="tab" class="${tab === 'up' ? 'on' : ''}" data-act="fxtab" data-v="up">📅 Upcoming <small>${open.length}</small></button><button type="button" role="tab" class="${tab === 'fin' ? 'on' : ''}" data-act="fxtab" data-v="fin">🏁 Finished <small>${finN}</small></button><button type="button" role="tab" class="${tab === 'pts' ? 'on' : ''}" data-act="fxtab" data-v="pts">📊 Points</button></div>`;
   if (tab === 'fin') return fxhL + tabs + await finishedHtml();
+  if (tab === 'pts') return fxhL + tabs + pointsTableHtml();
   return fxhL + tabs + (nx ? `<div class="fxt" role="status"><span class="fxt-k">⏰ Next lock</span><b>${esc(tcode(nx.team_a))} v ${esc(tcode(nx.team_b))}</b><span class="fxt-cd" data-lockhms="${lockAt(nx)}">${hhmmss(lockAt(nx) - Date.now()).map((v, i) => `<i><b>${v}</b><small>${['Hrs', 'Min', 'Sec'][i]}</small></i>`).join('<em>:</em>')}</span></div>` : '') +
     (open.length ? `<h3 class="gh">Upcoming matches</h3><div class="fxc-list">${open.map(fxCard).join('')}</div>` : `<div class="sec glass empty"><b>No match open for fantasy right now</b>The next S09 fixtures open here automatically from the website schedule.</div>`) +
     `<details class="sec glass fxr"><summary>How points work</summary><p class="small muted" style="margin:8px 0 0">${rulesHtml('fantasy')}</p></details>` +
@@ -1288,6 +1289,32 @@ async function teamView(mid, who, name, tno = 1) {
 }
 const teamChip = (mid, r, extra = '') => `<button type="button" class="ct-m tm${r.is_me ? ' me' : ''}" data-act="ctteam" data-m="${esc(mid)}" data-w="${esc(r.who)}" data-t="${r.team_no || 1}" data-n="${esc(r.name)}" title="See ${esc(r.name)}’s team">${esc(r.name)}${r.is_me ? ' (you)' : ''}${extra} 👁</button>`;
 
+// ---- Dream Team: the best 6 of a match (max 4 from one team) with the best captain and vice-captain
+function dreamTeam(r) {
+  const rows = Object.entries(r.points || {}).sort((a, b) => b[1] - a[1]), pick = [], per = {};
+  for (const [id] of rows) { const t = (G.ix.player[id] || {}).team || '?'; if ((per[t] || 0) >= 4) continue; per[t] = (per[t] || 0) + 1; pick.push(id); if (pick.length === 6) break; }
+  return pick.length ? { players: pick, subs: [], captain: pick[0], vice: pick[1] || pick[0] } : null;
+}
+const lineTxt = l => !l ? '' : [l.r != null ? `${l.r}${l.b != null ? ` (${l.b})` : ''}` : '', l.w != null ? `${l.w}/${l.rc}${l.balls != null ? ` in ${Math.floor(l.balls / 6)}${l.balls % 6 ? '.' + l.balls % 6 : ''} ov` : ''}` : ''].filter(Boolean).join(' · ');
+function matchPointsHtml(m, r) {
+  const dt = dreamTeam(r); if (!dt) return '';
+  const pts = fantasyPoints(dt, r), rows = Object.entries(r.points).sort((a, b) => b[1] - a[1]);
+  return `<h4 style="margin-top:14px">🌟 Dream Team <span class="faint small">best possible team · ${pts.total} pts</span></h4>
+    ${pitchHtml(m, dt, pts, '🌟 Dream Team')}
+    <details class="fxg-more" open><summary>📊 Every player’s fantasy points</summary><ol class="pp-l">${rows.map(([id, p], i) => { const pl = G.ix.player[id] || {};
+      return `<li class="${dt.players.includes(id) ? 'dt' : ''}"><span class="pp-r">${i + 1}</span><span class="pp-n"><b>${esc(pname(id))}</b>${id === dt.captain ? ' <span class="chip admin" style="font-size:10px">C</span>' : id === dt.vice ? ' <span class="chip" style="font-size:10px">VC</span>' : ''}<small>${esc(pl.code || '')}${r.lines && r.lines[id] ? ' · ' + esc(lineTxt(r.lines[id])) : ' · in line-up'}</small></span><b class="pp-p">${p}</b></li>`; }).join('')}</ol></details>`;
+}
+// ---- season fantasy points table (every S09 player)
+function pointsTableHtml() {
+  const agg = {}, res = [...G.feed.results].sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  res.forEach(r => Object.entries(r.points || {}).forEach(([id, p]) => { const o = agg[id] = agg[id] || { id, tot: 0, n: 0, best: -1e9, last: 0 }; o.tot += p; o.n++; o.best = Math.max(o.best, p); o.last = p; }));
+  const teams = G.feed.teams.map(t => t.code), sel = S.cache.ptTeam || '';
+  const rows = Object.values(agg).filter(o => !sel || (G.ix.player[o.id] || {}).code === sel).sort((a, b) => b.tot - a.tot || b.best - a.best);
+  return `<section class="sec glass"><h3>📊 Player fantasy points · ${esc(G.feed.season)}</h3><p class="faint small">Season totals from every S09 scorecard on the website. Points: 2/run, +1 four, +2 six, 25 per wicket, 4 for playing, bonuses and penalties (see “How points work”).</p>
+    <div class="pt-f"><button type="button" class="${sel ? '' : 'on'}" data-act="pttm" data-v="">All</button>${teams.map(c => `<button type="button" class="${sel === c ? 'on' : ''}" data-act="pttm" data-v="${esc(c)}">${esc(c)}</button>`).join('')}</div>
+    <div class="pt-w"><table class="t4-board pt"><thead><tr><th>#</th><th>Player</th><th>M</th><th>Total</th><th>Avg</th><th>Best</th><th>Last</th></tr></thead><tbody>${rows.map((o, i) => { const pl = G.ix.player[o.id] || {};
+      return `<tr><td>${i + 1}</td><td><b>${esc(pname(o.id))}</b> <span class="faint small">${esc(pl.code || '')}</span></td><td>${o.n}</td><td><b style="color:var(--gold)">${o.tot}</b></td><td>${Math.round(o.tot / o.n * 10) / 10}</td><td>${o.best}</td><td>${o.last}</td></tr>`; }).join('') || '<tr><td colspan="7" class="faint">No scorecards yet.</td></tr>'}</tbody></table></div></section>`;
+}
 // ---- finished matches: result, every fan's team ranked by points (tap to view), and the match's contest winners
 async function finishedHtml() {
   const fin = G.ms.filter(m => !isOpen(m)).sort((a, b) => b.starts_at.localeCompare(a.starts_at)).slice(0, 30);
@@ -1304,7 +1331,7 @@ async function finishedHtml() {
     const list = teams.length ? `<ol class="fin-l">${teams.map((x, i) => `<li class="${x.is_me ? 'me' : ''}"><span class="fin-r">${r ? i + 1 : '•'}</span><button type="button" class="lnk-team" data-act="ctteam" data-m="${esc(m.match_id)}" data-w="${esc(x.who)}" data-t="${x.team_no || 1}" data-n="${esc(x.name)}">${esc(x.name)}${(x.team_no || 1) > 1 ? ' T' + x.team_no : ''}${x.is_me ? ' (you)' : ''} 👁</button><span class="faint small">C ${esc(pname(x.captain))} · VC ${esc(pname(x.vice))}</span><b>${x.pts == null ? '—' : x.pts}</b></li>`).join('')}</ol>`
       : '<p class="faint">No fantasy teams for this match.</p>';
     const ct = await contestResultsHtml(m.match_id);
-    return `<div class="fin glass open">${head}<div class="fin-b"><h4>⭐ All teams (${teams.length})</h4><p class="faint small" style="margin:0 0 6px">Tap a name to see the full team.</p>${list}${ct}</div></div>`;
+    return `<div class="fin glass open">${head}<div class="fin-b">${r ? matchPointsHtml(m, r) : ''}<h4 style="margin-top:14px">⭐ All fans’ teams (${teams.length})</h4><p class="faint small" style="margin:0 0 6px">Tap a name to see the full team.</p>${list}${ct}</div></div>`;
   }));
   return `<div class="fin-list">${cards.join('')}</div>`;
 }
@@ -1398,6 +1425,7 @@ async function gamesClick(act, el, v) {
   if (act === 'gsave') { const m = el.dataset.m, d = G.draft[m]; busy(el, true); await api.savePrediction({ match_id: m, pick: d.pick, potm: d.potm || null, top_bat: d.top_bat || null, top_bowl: d.top_bowl || null }); delete G.draft[m]; toast('Your picks are saved', 'ok'); showTab(); return true; }
   if (act === 'claim') { await claimBonus(el); return true; }
   if (act === 'coins') { if (S.wallet && Date.parse(S.wallet.next_bonus_at) <= Date.now()) await claimBonus(el); else { S.tab = 'fantasy'; showTab(); } return true; }
+  if (act === 'pttm') { S.cache.ptTeam = v; showTab(); return true; }
   if (act === 'fxtab') { S.cache.fxTab = v; CB_CACHE = null; showTab(); return true; }
   if (act === 'fxfin') { S.cache.fxFin = S.cache.fxFin === v ? '__none' : v; showTab(); return true; }
   if (act === 'ctteam') { await teamView(el.dataset.m, el.dataset.w, el.dataset.n, +(el.dataset.t || 1)); return true; }
