@@ -943,11 +943,27 @@ function pitchHtml(m, row, pts, label) {
 
 // ---- Fantasy (per match)
 let FX = null;
+const TCOL = { CSK: ['#f9cd05', '#1d3d8f'], DC: ['#17449b', '#ef1c25'], GT: ['#1b2133', '#c8a654'], KKR: ['#3a225d', '#d4af37'], LSG: ['#0057e2', '#f28b00'], MI: ['#004ba0', '#d1ab3e'], PBKS: ['#dd1f2d', '#c0c0c0'], RR: ['#ea1a85', '#254aa5'], RCB: ['#d11d1b', '#111111'], SRH: ['#f26522', '#111111'] };
+const tBadge = name => { const c = tcode(name), k = TCOL[c] || ['#334', '#888']; return `<span class="fxc-logo" style="--c1:${k[0]};--c2:${k[1]}">${esc(c)}</span>`; };
+function shortLeft(ms) { if (ms <= 0) return 'Locked'; const s = Math.floor(ms / 1000), d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return d ? `${d}d ${h}h` : h ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}m ${String(x).padStart(2, '0')}s`; }
+const hhmmss = ms => { const s = Math.max(0, Math.floor(ms / 1000)); return [Math.floor(s / 3600), Math.floor(s % 3600 / 60), s % 60].map(v => String(v).padStart(2, '0')); };
+let FX_TICK = 0;
+function fxCard(m) {
+  const sv = G.FM[m.match_id], fx = G.fxById[m.match_id], t = Date.parse(m.starts_at);
+  return `<button type="button" class="fxc" data-act="fxopen" data-v="${esc(m.match_id)}" aria-label="${esc(tcode(m.team_a))} v ${esc(tcode(m.team_b))}: ${sv ? 'edit your team' : 'create your team'}">
+    <div class="fxc-h"><span>LCL ${esc(G.feed.season)} · ${esc(fx ? fx.title : m.title || 'Match')}</span>${sv ? '<span class="fxc-ok">✓ Team saved</span>' : ''}</div>
+    <div class="fxc-b"><div class="fxc-t">${tBadge(m.team_a)}<b>${esc(tcode(m.team_a))}</b></div>
+      <div class="fxc-m"><span class="fxc-cd" data-lock="${t}">${shortLeft(t - Date.now())}</span><small>${new Date(t).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</small></div>
+      <div class="fxc-t r"><b>${esc(tcode(m.team_b))}</b>${tBadge(m.team_b)}</div></div>
+    <div class="fxc-n"><span>${esc(tcase(m.team_a))}</span><span>${esc(tcase(m.team_b))}</span></div>
+    <div class="fxc-f"><span class="fxc-go${sv ? ' ed' : ''}">${sv ? 'Edit team' : 'Create team'}</span>${sv ? `<span class="faint small">C: ${esc(pname(sv.captain))} · VC: ${esc(pname(sv.vice))}</span>` : `<span class="faint small">Pick ${GR().fantasy.size} players</span>`}</div></button>`;
+}
 VIEWS.fantasy = async () => {
   await gamesState(true);
   const open = G.ms.filter(isOpen).sort((a, b) => a.starts_at.localeCompare(b.starts_at));
   const past = G.ms.filter(m => Date.now() >= Date.parse(m.starts_at) && G.FM[m.match_id]).sort((a, b) => b.starts_at.localeCompare(a.starts_at));
-  const mid = FX && open.some(m => m.match_id === FX.mid) ? FX.mid : open[0]?.match_id;
+  const want = S.cache.fxMid, mid = want && open.some(m => m.match_id === want) ? want : open[0]?.match_id;
+  const building = S.cache.fxView === 'build' && !!mid;
   const saved = mid ? G.FM[mid] : null;
   FX = mid ? { mid, players: [...(saved?.players || [])], c: saved?.captain || '', vc: saved?.vice || '', saved } : null;
   let tot = 0; past.forEach(m => { const p = fantasyPoints(G.FM[m.match_id], G.ix.result[m.match_id]); if (p) tot += p.total; });
@@ -959,14 +975,26 @@ VIEWS.fantasy = async () => {
     <div class="fxh-pts${tot > prev ? ' up' : ''}"><small>Season points</small><b data-from="${tot > prev ? prev : tot}" data-to="${tot}">${tot > prev ? prev : tot}</b><span>${past.length} match${past.length === 1 ? '' : 'es'}${tot > prev ? ` · +${Math.round((tot - prev) * 10) / 10} new` : ''}</span></div>
     <div><small>Captain</small><b id="fxh-c">—</b><span>2× points</span></div><div><small>Vice-captain</small><b id="fxh-vc">—</b><span>1.5× points</span></div>
     <div><small>Players left to pick</small><b id="fxh-rem">—</b><span id="fxh-m">${open.length ? '' : 'no match open'}</span></div></div></section>`;
-  return fxh +
-    `<section class="sec glass"><p class="small muted" style="margin:0">${rulesHtml('fantasy')}</p></section>` +
+  if (building) { const m = open.find(x => x.match_id === mid);
+    return `<div class="fxb-bar"><button type="button" class="fxb-back" data-act="fxlist">← All upcoming matches</button><span>${tBadge(m.team_a)} ${esc(tcode(m.team_a))} v ${esc(tcode(m.team_b))} ${tBadge(m.team_b)}</span></div>` + fxh + `<div id="fxm"></div>`; }
+  const nx = open[0], savedN = open.filter(m => G.FM[m.match_id]).length;
+  const fxhL = fxh.replace(/<div><small>Captain<\/small>[\s\S]*<\/div><\/div><\/section>$/, `<div><small>Teams saved</small><b>${savedN}/${open.length}</b><span>open matches</span></div></div></section>`);
+  return fxhL + (nx ? `<div class="fxt" role="status"><span class="fxt-k">⏰ Next lock</span><b>${esc(tcode(nx.team_a))} v ${esc(tcode(nx.team_b))}</b><span class="fxt-cd" data-lockhms="${Date.parse(nx.starts_at)}">${hhmmss(Date.parse(nx.starts_at) - Date.now()).map((v, i) => `<i><b>${v}</b><small>${['Hrs', 'Min', 'Sec'][i]}</small></i>`).join('<em>:</em>')}</span></div>` : '') +
+    (open.length ? `<h3 class="gh">Upcoming matches</h3><div class="fxc-list">${open.map(fxCard).join('')}</div>` : `<div class="sec glass empty"><b>No match open for fantasy right now</b>The next S09 fixtures open here automatically from the website schedule.</div>`) +
+    `<details class="sec glass fxr"><summary>How points work</summary><p class="small muted" style="margin:8px 0 0">${rulesHtml('fantasy')}</p></details>` +
+    (past.length ? `<h3 class="gh">Your past teams</h3><div class="grid">${past.map(fxPast).join('')}</div>` : '');
+  return fxh + `<section class="sec glass"><p class="small muted" style="margin:0">${rulesHtml('fantasy')}</p></section>` +
     (open.length ? `<section class="sec glass"><label class="fld" style="max-width:520px;margin:0"><span>Match</span><select data-fxm>${open.map(m => `<option value="${esc(m.match_id)}" ${m.match_id === mid ? 'selected' : ''}>${esc(tcode(m.team_a))} v ${esc(tcode(m.team_b))} · ${fmtDT(m.starts_at)}${G.FM[m.match_id] ? ' · team saved ✓' : ''}</option>`).join('')}</select></label></section><div id="fxm"></div>`
       : `<div class="sec glass empty"><b>No match open for fantasy right now</b>The next S09 fixtures open here automatically from the website schedule.</div>`) +
     (past.length ? `<h3 class="gh">Your past teams</h3><div class="grid">${past.map(fxPast).join('')}</div>` : '');
 };
 AFTER.fantasy = () => {
-  if (FX) drawFX();
+  if (FX && $('#fxm')) drawFX();
+  clearInterval(FX_TICK); FX_TICK = setInterval(() => {
+    if (S.tab !== 'fantasy') return clearInterval(FX_TICK);
+    $$('[data-lock]').forEach(e => { e.textContent = shortLeft(+e.dataset.lock - Date.now()); });
+    $$('[data-lockhms]').forEach(e => { const v = hhmmss(+e.dataset.lockhms - Date.now()); $$('i b', e).forEach((b, i) => { b.textContent = v[i]; }); });
+  }, 1000);
   const b = $('.fxh-pts b'); if (b && +b.dataset.to > +b.dataset.from && !reduceMotion()) { const a = +b.dataset.from, z = +b.dataset.to, t0 = performance.now(); const step = t => { const k = Math.min(1, (t - t0) / 1200); b.textContent = Math.round((a + (z - a) * (1 - Math.pow(1 - k, 3))) * 10) / 10; if (k < 1) requestAnimationFrame(step); }; requestAnimationFrame(step); } else if (b) b.textContent = b.dataset.to;
 };
 function drawFX() {
@@ -1041,6 +1069,8 @@ async function gamesClick(act, el, v) {
     else FX.players.push(v);
     drawFX(); return true;
   }
+  if (act === 'fxopen') { S.cache.fxMid = v; S.cache.fxView = 'build'; window.scrollTo({ top: 0, behavior: 'smooth' }); showTab(); return true; }
+  if (act === 'fxlist') { S.cache.fxView = 'list'; window.scrollTo({ top: 0, behavior: 'smooth' }); showTab(); return true; }
   if (act === 'fxc') { FX.c = v; if (FX.vc === v) FX.vc = ''; drawFX(); return true; }
   if (act === 'fxvc') { FX.vc = v; if (FX.c === v) FX.c = ''; drawFX(); return true; }
   if (act === 'fxsave') { busy(el, true); await api.saveFantasyMatch({ match_id: FX.mid, players: FX.players, captain: FX.c, vice: FX.vc }); toast('Your fantasy team is saved', 'ok'); showTab(); return true; }
