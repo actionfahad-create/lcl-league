@@ -922,6 +922,25 @@ function predPast(m) {
     ${pts ? `<p class="res"><b style="color:var(--gold)">${pts.total} points</b>${pts.parts.length ? ` <span class="faint small">(${esc(pts.parts.join(', '))})</span>` : ''}</p>` : ''}</article>`;
 }
 
+// ---- Fantasy team on a cricket ground (players by role, C/VC, points)
+let ROLE_C = null;
+function roleOf(id) {
+  if (!ROLE_C || ROLE_C.f !== G.feed) { const t = {}; G.feed.results.forEach(r => Object.entries(r.lines).forEach(([k, l]) => { const o = t[k] = t[k] || { b: 0, bb: 0 }; o.b += l.b || 0; o.bb += l.balls || 0; })); ROLE_C = { f: G.feed, t }; }
+  const o = ROLE_C.t[id]; if (!o) return 'Batters';
+  return o.bb >= 12 && o.b >= 8 ? 'All-rounders' : o.bb >= 12 ? 'Bowlers' : 'Batters';
+}
+function pitchHtml(m, row, pts, label) {
+  const each = pts ? Object.fromEntries(pts.each.map(x => [x.id, x])) : {};
+  const groups = ['Batters', 'All-rounders', 'Bowlers'].map(g => [g, row.players.filter(id => roleOf(id) === g)]).filter(([, l]) => l.length);
+  const card = id => { const p = G.ix.player[id] || {}, side = p.team === m.team_a ? 'a' : 'b', e = each[id];
+    const av = p.photo ? `<img src="${esc(p.photo)}" alt="" loading="lazy">` : `<span class="pi-ini">${esc((pname(id)[0] || '?').toUpperCase())}</span>`;
+    const badge = id === row.captain ? '<i class="pi-b c">C</i>' : id === row.vice ? '<i class="pi-b vc">VC</i>' : '';
+    return `<div class="pi"><div class="pi-av">${av}${badge}</div><b class="pi-n ${side}">${esc(pname(id))}</b><small>${e ? `${e.pts} Pts` : pts ? '0 Pts' : esc(p.code || '')}</small></div>`; };
+  return `<div class="fxg" aria-label="Your fantasy team on the ground"><div class="fxg-top"><b>${esc(label || 'My team')}</b><span>${esc(tcode(m.team_a))} <i class="dot a"></i> v <i class="dot b"></i> ${esc(tcode(m.team_b))}</span></div>
+    <div class="fxg-field"><span class="fxg-strip" aria-hidden="true"></span>${groups.map(([g, l]) => `<div class="fxg-row"><span class="fxg-lbl">${g}</span><div class="fxg-ps">${l.map(card).join('')}</div></div>`).join('')}</div>
+    <div class="fxg-foot">${pts ? `<b>${pts.total}</b><span>Total points</span>` : `<b>${row.players.length}/${GR().fantasy.size}</b><span>Players picked${row.captain ? '' : ' · choose C and VC'}</span>`}</div></div>`;
+}
+
 // ---- Fantasy (per match)
 let FX = null;
 VIEWS.fantasy = async () => {
@@ -964,6 +983,7 @@ function drawFX() {
       <span class="live small">● locks in ${left(Date.parse(m.starts_at) - Date.now())}</span><button class="btn gold" data-act="fxsave" ${ready && dirty ? '' : 'disabled'}>${FX.saved ? 'Update team' : 'Save team'}</button></div>
     <section class="sec glass"><h3>Your ${R.size}</h3><p>Tap C or VC to choose your captain (2×) and vice-captain (1.5×).</p>
       <div class="xi">${FX.players.length ? FX.players.map(id => `<span class="p">${esc(pname(id))} <span class="faint small">${esc(G.ix.player[id]?.code || '')}</span><button class="cv${FX.c === id ? ' on' : ''}" data-act="fxc" data-v="${esc(id)}" aria-label="Captain">C</button><button class="cv vc${FX.vc === id ? ' on' : ''}" data-act="fxvc" data-v="${esc(id)}" aria-label="Vice-captain">VC</button><button class="cv" data-act="fxpick" data-v="${esc(id)}" aria-label="Remove">✕</button></span>`).join('') : '<p class="faint">No players picked yet.</p>'}</div></section>
+    ${FX.players.length ? pitchHtml(m, { players: FX.players, captain: FX.c, vice: FX.vc }, null, `${S.profile.full_name.split(' ')[0]}’s team${FX.saved && !dirty ? ' · saved ✓' : ''}`) : ''}
     <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr))">${sq.map(t => `<section class="sec glass"><h3>${esc(tcase(t.name))} <span class="faint small">${per(t)}/${R.max_one_team} picked</span></h3>
       <div class="pool">${t.players.map(p => { const on = FX.players.includes(p.id), lp = recent(p.id);
         return `<button class="pl${on ? ' on' : ''}" data-act="fxpick" data-v="${esc(p.id)}" aria-pressed="${on}">${p.photo ? `<img class="av" src="${esc(p.photo)}" alt="" loading="lazy" style="width:34px;height:34px">` : ''}<b>${esc(p.name)}${p.captain ? ' <span class="chip admin" style="font-size:10px">C</span>' : ''}</b><span class="faint small">${p.src === 'auction' ? 'Yet to play in S09' : lp != null ? `Last match: ${lp} pts` : ''}</span></button>`; }).join('')}</div></section>`).join('')}</div>`;
@@ -971,8 +991,9 @@ function drawFX() {
 function fxPast(m) {
   const row = G.FM[m.match_id], r = G.ix.result[m.match_id], pts = fantasyPoints(row, r);
   return `<article class="match glass"><div class="meta"><span>${esc(tcode(m.team_a))} v ${esc(tcode(m.team_b))} · ${fmtDT(m.starts_at)}</span><span>${pts ? `<b style="color:var(--gold)">${pts.total} pts</b>` : 'Points after the scorecard'}</span></div>
-    <div class="list">${row.players.map(id => { const e = pts && pts.each.find(x => x.id === id), ln = r && r.lines[id];
-      return `<div class="kvl"><span>${esc(pname(id))}${id === row.captain ? ' <span class="chip admin" style="font-size:10px">C</span>' : id === row.vice ? ' <span class="chip" style="font-size:10px">VC</span>' : ''}${ln ? ` <span class="faint small">${ln.r != null ? `${ln.r}(${ln.b})` : ''}${ln.w != null ? ` ${ln.w}/${ln.rc}` : ''}</span>` : ''}</span><span>${e ? `${e.pts}${e.m !== 1 ? ` <span class="faint small">(${e.base}×${e.m})</span>` : ''}` : r ? '<span class="faint">0 · didn’t play</span>' : '—'}</span></div>`; }).join('')}</div></article>`;
+    ${pitchHtml(m, row, pts, `${S.profile.full_name.split(' ')[0]}’s team`)}
+    <details class="fxg-more"><summary>Score details</summary><div class="list">${row.players.map(id => { const e = pts && pts.each.find(x => x.id === id), ln = r && r.lines[id];
+      return `<div class="kvl"><span>${esc(pname(id))}${id === row.captain ? ' <span class="chip admin" style="font-size:10px">C</span>' : id === row.vice ? ' <span class="chip" style="font-size:10px">VC</span>' : ''}${ln ? ` <span class="faint small">${ln.r != null ? `${ln.r}(${ln.b})` : ''}${ln.w != null ? ` ${ln.w}/${ln.rc}` : ''}</span>` : ''}</span><span>${e ? `${e.pts}${e.m !== 1 ? ` <span class="faint small">(${e.base}×${e.m})</span>` : ''}` : r ? '<span class="faint">0 · didn’t play</span>' : '—'}</span></div>`; }).join('')}</div></details></article>`;
 }
 
 // ---- Leaderboard (season)
