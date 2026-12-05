@@ -11,6 +11,7 @@ const RStore = {
 };
 // Remember how the page was opened, before the sign-in library tidies the address bar
 const BOOT_HASH = location.hash, BOOT_SEARCH = location.search;
+try { const j = /join=([A-Za-z0-9]{4,10})/.exec(location.hash); if (j) localStorage.setItem('lcl.join', j[1].toUpperCase()); } catch (_) { }
 const SB_ESM = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm';
 const LOGO = 'data/brand/lcl-icon.png';
 const TZ = 'Asia/Dubai';
@@ -226,6 +227,12 @@ async function liveApi() {
     async saveFantasyMatch(r) { ok(await sb.from('fantasy_match_teams').upsert({ ...r, user_id: await uid(), updated_at: stamp() })); },
     async gamesPredictions() { return ok(await sb.rpc('games_predictions')) || []; },
     async gamesFantasy() { return ok(await sb.rpc('games_fantasy')) || []; },
+    async contestStatus(m) { return ok(await sb.rpc('contest_status', { p_match: m })) || []; },
+    async joinContest(m, size) { return ok(await sb.rpc('join_contest', { p_match: m, p_size: size })); },
+    async createChallenge(m, size) { return ok(await sb.rpc('create_challenge', { p_match: m, p_size: size })); },
+    async joinChallenge(code) { return ok(await sb.rpc('join_challenge', { p_code: code })); },
+    async challengeInfo(code) { return (ok(await sb.rpc('challenge_info', { p_code: code })) || [])[0] || null; },
+    async myContests() { return ok(await sb.rpc('my_contests')) || []; },
     async siteData() { const r = await fetch('data/league.json', { cache: 'no-store' }); if (!r.ok) throw new Error('Could not read the site data file (data/league.json).'); return r.json(); }
   };
 }
@@ -252,7 +259,7 @@ function demoApi() {
     { id: 1, team: 'INDIAA', player_name: 'Demo Batter', role: 'Batter', jersey: 7, is_captain: true, status: 'approved' },
     { id: 2, team: 'INDIAA', player_name: 'Demo Bowler', role: 'Bowler', jersey: 11, is_captain: false, status: 'approved' },
     { id: 3, team: 'INDIAA', player_name: 'New Signing', role: 'All-rounder', jersey: 21, is_captain: false, status: 'pending' }];
-  const log = [], gp = [], gf = [];
+  const log = [], gp = [], gf = [], ct = [];
   let cur = null; const subs = [];
   const fire = ev => subs.forEach(cb => setTimeout(() => cb(ev, cur), 0));
   const me = () => users.find(u => u.id === cur?.user?.id);
@@ -351,6 +358,12 @@ function demoApi() {
     async myFantasyMatches() { return gf.filter(r => r.user_id === me().id).map(r => ({ ...r })); },
     async saveFantasyMatch(r) { await wait(); const m = matches.find(x => x.match_id === r.match_id); need(m && Date.now() < Date.parse(m.starts_at) && new Set(r.players).size === 6 && r.players.includes(r.captain) && r.players.includes(r.vice) && r.captain !== r.vice); const i = gf.findIndex(x => x.user_id === me().id && x.match_id === r.match_id); const row = { ...r, user_id: me().id }; i >= 0 ? gf[i] = row : gf.push(row); },
     async gamesPredictions() { return gp.filter(r => { const m = matches.find(x => x.match_id === r.match_id); return m && Date.now() >= Date.parse(m.starts_at); }).map(r => ({ ...r, who: r.user_id, name: (users.find(u => u.id === r.user_id)?.full_name || 'Member').split(' ')[0], is_me: r.user_id === me().id })); },
+    async contestStatus(mid) { return [3, 5, 10].map(size => { const mine = ct.find(c => c.match_id === mid && c.size === size && !c.code && c.users.includes(me().id)), open = ct.find(c => c.match_id === mid && c.size === size && !c.code && c.users.length < size); const c = mine || open; return { size, joined: !!mine, contest_id: c ? c.id : null, filled: c ? c.users.length : 0, contests: ct.filter(x => x.match_id === mid && x.size === size && !x.code).length }; }); },
+    async joinContest(mid, size) { await wait(); need(gf.some(r => r.user_id === me().id && r.match_id === mid)); if (ct.some(c => c.match_id === mid && c.size === size && !c.code && c.users.includes(me().id))) throw new Error(`You are already in a ${size} player contest for this match.`); let c = ct.find(x => x.match_id === mid && x.size === size && !x.code && x.users.length < size); if (!c) { c = { id: ct.length + 1, match_id: mid, size, code: null, users: ['u-owner'] }; ct.push(c); } c.users.push(me().id); return c.id; },
+    async createChallenge(mid, size) { await wait(); need(gf.some(r => r.user_id === me().id && r.match_id === mid)); const code = Math.random().toString(36).slice(2, 8).toUpperCase(); ct.push({ id: ct.length + 1, match_id: mid, size, code, users: [me().id], by: me().id }); return code; },
+    async joinChallenge(code) { await wait(); const c = ct.find(x => x.code === code.toUpperCase()); if (!c) throw new Error('That challenge code was not found.'); if (!gf.some(r => r.user_id === me().id && r.match_id === c.match_id)) throw new Error('Save your team for this match first. Challenges close when the match starts.'); if (!c.users.includes(me().id)) { if (c.users.length >= c.size) throw new Error('This challenge is already full.'); c.users.push(me().id); } return c.match_id; },
+    async challengeInfo(code) { const c = ct.find(x => x.code === code.toUpperCase()); return c ? { match_id: c.match_id, size: c.size, filled: c.users.length, creator: (users.find(u => u.id === c.by)?.full_name || 'Member').split(' ')[0] } : null; },
+    async myContests() { return ct.filter(c => c.users.includes(me().id)).flatMap(c => c.users.map(u => ({ contest_id: c.id, match_id: c.match_id, size: c.size, code: c.code, is_private: !!c.code, who: u, name: (users.find(x => x.id === u)?.full_name || 'Member').split(' ')[0], is_me: u === me().id, members: c.users.length }))); },
     async gamesFantasy() { return gf.filter(r => { const m = matches.find(x => x.match_id === r.match_id); return m && Date.now() >= Date.parse(m.starts_at); }).map(r => ({ ...r, who: r.user_id, name: (users.find(u => u.id === r.user_id)?.full_name || 'Member').split(' ')[0], is_me: r.user_id === me().id })); },
     async siteData() { const r = await fetch('data/league.json').catch(() => null); if (!r || !r.ok) throw new Error('The site data file isn’t available in this preview — this works on the live site.'); return r.json(); }
   };
@@ -429,6 +442,7 @@ async function enter() {
     if (!p.mobile) return renderAuth('complete');
     if (!Idle.start()) return;
     if (p.role === 'admin') syncFixtures(true).catch(() => { });
+    { const pend = ls.get('lcl.join'); if (pend) { S.tab = 'fantasy'; setTimeout(() => joinByCode(pend), 300); } }
     api.touch().catch(() => { });
     renderDash();
   } finally { S.entering = false; }
@@ -870,7 +884,8 @@ async function gamesState(withBoards) {
   const fxById = Object.fromEntries(feed.fixtures.map(f => [f.id, f]));
   const s9 = ms.filter(m => (fxById[m.match_id] || ix.result[m.match_id]) && realMatch(m));
   const T = {}; tl.forEach(r => { (T[r.match_id] = T[r.match_id] || {})[r.pick] = +r.votes; });
-  G = { feed, ix, ms: s9, fxById, P: Object.fromEntries(mineP.map(r => [r.match_id, r])), FM: Object.fromEntries(mineF.map(r => [r.match_id, r])), T, gp, gf, draft: G?.draft || {} };
+  const ctRows = withBoards ? await api.myContests().catch(() => []) : [];
+  G = { ct: ctRows, feed, ix, ms: s9, fxById, P: Object.fromEntries(mineP.map(r => [r.match_id, r])), FM: Object.fromEntries(mineF.map(r => [r.match_id, r])), T, gp, gf, draft: G?.draft || {} };
   return G;
 }
 const isOpen = m => m.open && Date.now() < Date.parse(m.starts_at);
@@ -992,6 +1007,7 @@ VIEWS.fantasy = async () => {
     (past.length ? `<h3 class="gh">Your past teams</h3><div class="grid">${past.map(fxPast).join('')}</div>` : '');
 };
 AFTER.fantasy = () => {
+  try { let h = 0; ['header.top', 'nav.tabs'].forEach(q => { const e = $(q); if (e && /sticky|fixed/.test(getComputedStyle(e).position)) h = Math.max(h, e.getBoundingClientRect().bottom); }); document.documentElement.style.setProperty('--stick', Math.round(h) + 'px'); } catch (_) { }
   if (FX && $('#fxm')) drawFX();
   clearInterval(FX_TICK); FX_TICK = setInterval(() => {
     if (S.tab !== 'fantasy') return clearInterval(FX_TICK);
@@ -1002,6 +1018,7 @@ AFTER.fantasy = () => {
 };
 function drawFX() {
   const el = $('#fxm'); if (!el || !FX) return;
+  const keepCt = $('#fxct') && $('#fxct').innerHTML;
   const m = G.ms.find(x => x.match_id === FX.mid), R = GR().fantasy, sq = squadOf(m);
   const per = t => FX.players.filter(id => G.ix.player[id]?.team === t.name).length;
   const ready = FX.players.length === R.size && FX.c && FX.vc && FX.c !== FX.vc;
@@ -1016,15 +1033,59 @@ function drawFX() {
       <div class="xi">${FX.players.length ? FX.players.map(id => `<span class="p">${esc(pname(id))} <span class="faint small">${esc(G.ix.player[id]?.code || '')}</span><button class="cv${FX.c === id ? ' on' : ''}" data-act="fxc" data-v="${esc(id)}" aria-label="Captain">C</button><button class="cv vc${FX.vc === id ? ' on' : ''}" data-act="fxvc" data-v="${esc(id)}" aria-label="Vice-captain">VC</button><button class="cv" data-act="fxpick" data-v="${esc(id)}" aria-label="Remove">✕</button></span>`).join('') : '<p class="faint">No players picked yet.</p>'}</div></section>
     ${FX.players.length ? pitchHtml(m, { players: FX.players, captain: FX.c, vice: FX.vc }, null, `${S.profile.full_name.split(' ')[0]}’s team${FX.saved && !dirty ? ' · saved ✓' : ''}`) : ''}
     ${FX.saved && !dirty ? `<div class="row" style="justify-content:center;margin:-4px 0 14px;flex-direction:column;align-items:center;gap:6px"><a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`🏏 I've created my team for ${istDay(m.starts_at)} LCL fantasy: ${tcode(m.team_a)} v ${tcode(m.team_b)} ⭐\nThink you can beat me? Come and make your team before ${new Date(m.starts_at).toLocaleTimeString('en-US', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' })} IST 🔥\n\n👉 ${location.origin}/account`)}">📲 Challenge friends on WhatsApp</a><span class="faint small">Your players stay secret until the match starts.</span></div>` : ''}
+    <div id="fxct"></div>
     <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr))">${sq.map(t => `<section class="sec glass"><h3>${esc(tcase(t.name))} <span class="faint small">${per(t)}/${R.max_one_team} picked</span></h3>
       <div class="pool">${t.players.map(p => { const on = FX.players.includes(p.id), lp = recent(p.id);
         return `<button class="pl${on ? ' on' : ''}" data-act="fxpick" data-v="${esc(p.id)}" aria-pressed="${on}">${p.photo ? `<img class="av" src="${esc(p.photo)}" alt="" loading="lazy" style="width:34px;height:34px">` : ''}<b>${esc(p.name)}${p.captain ? ' <span class="chip admin" style="font-size:10px">C</span>' : ''}</b><span class="faint small">${p.src === 'auction' ? 'Yet to play in S09' : lp != null ? `Last match: ${lp} pts` : ''}</span></button>`; }).join('')}</div></section>`).join('')}</div>`;
+  if (keepCt) $('#fxct').innerHTML = keepCt; else drawContests();
 }
+// ---- contests (free, for fun): 3/5/10-player battles + private challenges
+const C_NAMES = { 3: '⚔️ 3-player battle', 5: '🔥 5-player battle', 10: '🏟️ 10-player league' };
+async function drawContests() {
+  const el = $('#fxct'); if (!el || !FX) return;
+  const mid = FX.mid, saved = !!FX.saved;
+  let st = [], mine = []; try { [st, mine] = await Promise.all([api.contestStatus(mid), api.myContests()]); } catch (e) { el.innerHTML = /function|schema cache|does not exist/i.test(e.message) ? '<section class="sec glass"><h3>Contests</h3><p class="faint">3, 5 and 10-player contests open soon.</p></section>' : `<p class="faint small">${esc(e.message)}</p>`; return; }
+  if (!$('#fxct') || FX.mid !== mid) return;
+  const priv = {}; mine.filter(r => r.match_id === mid && r.is_private).forEach(r => { (priv[r.contest_id] = priv[r.contest_id] || { code: r.code, size: r.size, members: r.members, names: [] }).names.push(r.name + (r.is_me ? ' (you)' : '')); });
+  const card = r => { const left = r.size - r.filled;
+    return `<div class="ct${r.joined ? ' on' : ''}"><div class="ct-h"><b>${C_NAMES[r.size]}</b><span>${r.size} spots</span></div>
+      <div class="ct-bar"><i style="width:${r.size ? Math.round(r.filled / r.size * 100) : 0}%"></i></div>
+      <div class="ct-f"><span class="${left <= 1 && r.filled ? 'hot' : ''}">${r.joined ? `Joined · ${r.filled}/${r.size} in your contest` : r.filled ? `${left} spot${left === 1 ? '' : 's'} left` : 'Be the first to join'}</span>
+      ${r.joined ? '<span class="ct-ok">✓ In</span>' : `<button type="button" class="btn sm gold" data-act="ctjoin" data-v="${r.size}" ${saved ? '' : 'disabled'}>Join</button>`}</div></div>`; };
+  el.innerHTML = `<section class="sec glass ctw"><h3>Contests for this match</h3><p>${saved ? 'Free, just for fun. Join as many as you like — your same team plays in all of them.' : '<b>Save your team first</b>, then join contests.'}</p>
+    <div class="ct on all"><div class="ct-h"><b>🌍 Overall leaderboard</b><span>Everyone</span></div><div class="ct-f"><span>Every saved team is in automatically</span><span class="ct-ok">✓ In</span></div></div>
+    <div class="ct-g">${st.map(card).join('')}</div>
+    <h3 style="margin-top:18px">🤝 Challenge your friends</h3><p>Make a private contest and send the code. Only people with the code can join.</p>
+    ${Object.values(priv).map(c => `<div class="ct on"><div class="ct-h"><b>Code ${esc(c.code)}</b><span>${c.members}/${c.size} joined</span></div><div class="ct-f"><span class="small">${esc(c.names.join(', '))}</span>
+      <a class="btn sm" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`⚔️ I challenge you in LCL fantasy! ${tcode(G.ms.find(x => x.match_id === mid)?.team_a)} v ${tcode(G.ms.find(x => x.match_id === mid)?.team_b)}\nJoin my ${c.size}-player contest with code *${c.code}* before the match starts 🔥\n\n👉 ${location.origin}/account#join=${c.code}`)}">📲 Send code</a></div></div>`).join('')}
+    <div class="row" style="flex-wrap:wrap;gap:8px;margin-top:10px">${[2, 3, 5, 10].map(n => `<button type="button" class="btn sm" data-act="ctnew" data-v="${n}" ${saved ? '' : 'disabled'}>+ ${n}-player challenge</button>`).join('')}</div>
+    <div class="search" style="margin-top:12px"><input class="inp" name="ctcode" maxlength="8" placeholder="Have a code? e.g. 7KD3QX" style="text-transform:uppercase"><button type="button" class="btn blue" data-act="ctcode">Join</button></div></section>`;
+}
+async function joinByCode(code) {
+  code = String(code || '').trim().toUpperCase(); if (!code) return;
+  try { const mid = await api.joinChallenge(code); ls.set('lcl.join', ''); toast('You joined the challenge ✓', 'ok'); S.cache.fxMid = mid; S.cache.fxView = 'build'; S.tab = 'fantasy'; showTab(); }
+  catch (e) {
+    if (/Save your team/i.test(e.message)) { const info = await api.challengeInfo(code).catch(() => null); ls.set('lcl.join', code);
+      if (info) { toast(`${info.creator} challenged you! Pick your team, then you'll join automatically.`, 'ok'); S.cache.fxMid = info.match_id; S.cache.fxView = 'build'; S.tab = 'fantasy'; showTab(); return; } }
+    ls.set('lcl.join', ''); toast(e.message, 'err');
+  }
+}
+function contestResults(m) {
+  const mine = (G.ct || []).filter(r => r.match_id === m.match_id); if (!mine.length) return '';
+  const res = G.ix.result[m.match_id], byWho = {}; G.gf.filter(r => r.match_id === m.match_id).forEach(r => { byWho[r.who] = r; });
+  const groups = {}; mine.forEach(r => { (groups[r.contest_id] = groups[r.contest_id] || { size: r.size, code: r.code, rows: [] }).rows.push(r); });
+  return `<div class="ctr">${Object.values(groups).map(g => { const rows = g.rows.map(r => ({ ...r, pts: res && byWho[r.who] ? fantasyPoints(byWho[r.who], res).total : null })).sort((a, b) => (b.pts ?? -1) - (a.pts ?? -1));
+    const me = rows.findIndex(r => r.is_me);
+    return `<div class="ct on"><div class="ct-h"><b>${g.code ? '🤝 Challenge ' + esc(g.code) : C_NAMES[g.size]}</b><span>${res ? `You: #${me + 1} of ${rows.length}` : 'Points after the scorecard'}</span></div>
+      <div class="list">${rows.map((r, i) => `<div class="kvl"><span>${res ? `${i + 1}. ` : ''}${esc(r.name)}${r.is_me ? ' <span class="chip">You</span>' : ''}</span><span>${r.pts == null ? '—' : r.pts}</span></div>`).join('')}</div></div>`; }).join('')}</div>`;
+}
+
 function fxPast(m) {
   const row = G.FM[m.match_id], r = G.ix.result[m.match_id], pts = fantasyPoints(row, r);
   return `<article class="match glass"><div class="meta"><span>${esc(tcode(m.team_a))} v ${esc(tcode(m.team_b))} · ${fmtDT(m.starts_at)}</span><span>${pts ? `<b style="color:var(--gold)">${pts.total} pts</b>` : 'Points after the scorecard'}</span></div>
     ${pitchHtml(m, row, pts, `${S.profile.full_name.split(' ')[0]}’s team`)}
     <div class="row" style="justify-content:center;margin:-4px 0 10px"><a class="btn sm" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`⭐ My LCL fantasy team · ${tcode(m.team_a)} v ${tcode(m.team_b)}${pts ? ` · ${pts.total} points` : ''}\n` + row.players.map(id => { const e = pts && pts.each.find(x => x.id === id); return `• ${pname(id)}${id === row.captain ? ' (C)' : id === row.vice ? ' (VC)' : ''}${e ? ` – ${e.pts}` : ''}`; }).join('\n') + `\n\n👉 ${location.origin}/account`)}">📲 Share my team</a></div>
+    ${contestResults(m)}
     <details class="fxg-more"><summary>Score details</summary><div class="list">${row.players.map(id => { const e = pts && pts.each.find(x => x.id === id), ln = r && r.lines[id];
       return `<div class="kvl"><span>${esc(pname(id))}${id === row.captain ? ' <span class="chip admin" style="font-size:10px">C</span>' : id === row.vice ? ' <span class="chip" style="font-size:10px">VC</span>' : ''}${ln ? ` <span class="faint small">${ln.r != null ? `${ln.r}(${ln.b})` : ''}${ln.w != null ? ` ${ln.w}/${ln.rc}` : ''}</span>` : ''}</span><span>${e ? `${e.pts}${e.m !== 1 ? ` <span class="faint small">(${e.base}×${e.m})</span>` : ''}` : r ? '<span class="faint">0 · didn’t play</span>' : '—'}</span></div>`; }).join('')}</div></details></article>`;
 }
@@ -1074,11 +1135,14 @@ async function gamesClick(act, el, v) {
     else FX.players.push(v);
     drawFX(); return true;
   }
+  if (act === 'ctjoin') { busy(el, true); try { await api.joinContest(FX.mid, +v); toast(`You joined a ${v}-player contest ✓`, 'ok'); } catch (e) { toast(e.message, 'err'); } $('#fxct').innerHTML = ''; drawContests(); return true; }
+  if (act === 'ctnew') { busy(el, true); try { const code = await api.createChallenge(FX.mid, +v); toast(`Challenge created: code ${code}. Send it to your friends!`, 'ok'); } catch (e) { toast(e.message, 'err'); } $('#fxct').innerHTML = ''; drawContests(); return true; }
+  if (act === 'ctcode') { const i = $('[name=ctcode]'); busy(el, true); await joinByCode(i && i.value); return true; }
   if (act === 'fxopen') { S.cache.fxMid = v; S.cache.fxView = 'build'; S.tab = 'fantasy'; window.scrollTo({ top: 0, behavior: 'smooth' }); showTab(); return true; }
   if (act === 'fxlist') { S.cache.fxView = 'list'; window.scrollTo({ top: 0, behavior: 'smooth' }); showTab(); return true; }
   if (act === 'fxc') { FX.c = v; if (FX.vc === v) FX.vc = ''; drawFX(); return true; }
   if (act === 'fxvc') { FX.vc = v; if (FX.c === v) FX.c = ''; drawFX(); return true; }
-  if (act === 'fxsave') { busy(el, true); await api.saveFantasyMatch({ match_id: FX.mid, players: FX.players, captain: FX.c, vice: FX.vc }); toast('Your fantasy team is saved', 'ok'); showTab(); return true; }
+  if (act === 'fxsave') { busy(el, true); await api.saveFantasyMatch({ match_id: FX.mid, players: FX.players, captain: FX.c, vice: FX.vc }); toast('Your fantasy team is saved', 'ok'); const pend = ls.get('lcl.join'); if (pend) return joinByCode(pend), true; showTab(); return true; }
   if (act === 'fsync') { busy(el, true); await syncFixtures(false); showTab(); return true; }
   return false;
 }
