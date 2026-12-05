@@ -18,3 +18,6 @@
   Cache-Control: no-cache
 /account.js
   Cache-Control: no-cache
+/supabase/*
+  Access-Control-Allow-Origin: https://supabase.com
+  Content-Type: text/plain; charset=utf-8
