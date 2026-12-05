@@ -1060,13 +1060,13 @@ function drawFX() {
   const ready = FX.players.length === R.size && FX.subs.length === R.subs && FX.c && FX.vc && FX.c !== FX.vc && !short.length && !sameSubs;
   const dirty = !FX.saved || JSON.stringify([...FX.players].sort()) !== JSON.stringify([...FX.saved.players].sort()) || JSON.stringify(FX.subs) !== JSON.stringify(FX.saved.subs || []) || FX.c !== FX.saved.captain || FX.vc !== FX.saved.vice;
   const need = R.size - FX.players.length, needS = R.subs - FX.subs.length;
-  const hint = need > 0 ? `Pick ${need} more player${need === 1 ? '' : 's'}` : needS > 0 ? (FX.subs.length ? `Now pick Sub 2 from ${esc(tcode(sq.find(t => t.name !== subTm[0])?.name || ''))}` : `Now pick 2 subs (1 from each team)`) : sameSubs ? 'Subs must be from different teams' : short.length ? `Need at least ${R.minEach} from ${esc(tcode(short[0].name))}` : !FX.c || !FX.vc ? 'Choose C and VC' : '';
+  const hint = need > 0 ? `Pick ${need} more player${need === 1 ? '' : 's'}` : needS > 0 ? (FX.subs.length ? `Now pick Sub 2 from ${esc(tcode(sq.find(t => t.name !== subTm[0])?.name || ''))}` : `Now pick 2 subs (1 from each team)`) : sameSubs ? 'Subs must be from different teams' : short.length ? `Need at least ${R.minEach} from ${esc(tcode(short[0].name))}` : !FX.c && !FX.vc ? 'Tap C and VC next to 2 players' : !FX.c ? 'Tap C to choose a captain' : !FX.vc ? 'Tap VC to choose a vice-captain' : '';
   const hc = $('#fxh-c'), hv = $('#fxh-vc'), hr = $('#fxh-rem'), hm = $('#fxh-m');
   if (hc) hc.textContent = FX.c ? pname(FX.c) : 'Not chosen'; if (hv) hv.textContent = FX.vc ? pname(FX.vc) : 'Not chosen';
   if (hr) hr.textContent = String(R.total - all.length); if (hm) hm.textContent = `${tcode(m.team_a)} v ${tcode(m.team_b)}`;
   const recent = id => { const p = G.ix.player[id]; let last = null; G.feed.results.forEach(r => { if (r.points[id] != null && (r.a === p.team || r.b === p.team)) last = r.points[id]; }); return last; };
   el.innerHTML = `<div class="fbar glass"><span class="count">${all.length}<small>/${R.total}</small></span><span class="muted small">${hint ? `<b style="color:var(--gold)">${hint}</b>` : `C: ${esc(pname(FX.c))} · VC: ${esc(pname(FX.vc))}${R.subs ? ` · Subs: ${FX.subs.map(pname).map(esc).join(', ')}` : ''}`}</span><span class="sp"></span>
-      <span class="live small">● locks in ${left(lockAt(m) - Date.now())}</span><button class="btn gold" data-act="fxsave" ${ready && dirty ? '' : 'disabled'}>${FX.saved ? (dirty ? 'Update team' : 'Saved ✓') : 'Save team'}</button></div>
+      <span class="live small">● locks in ${left(lockAt(m) - Date.now())}</span><button class="btn gold${ready ? '' : ' wait'}" data-act="fxsave" data-ready="${ready ? 1 : 0}" ${!ready || dirty ? '' : 'disabled'}>${FX.saved ? (dirty ? 'Update team' : 'Saved ✓') : 'Save team'}</button></div>
     <section class="sec glass"><h3>Your ${R.size}${R.subs ? ` + ${R.subs} subs` : ''}</h3><p>Tap C or VC to choose your captain (2×) and vice-captain (1.5×).${R.subs ? ` At least ${R.minEach} players from each team. If one of your ${R.size} doesn’t play, Sub 1 (then Sub 2) comes in automatically.` : ''}</p>${FX.saved ? `<p class="fx-edit">✏️ <b>To change your team:</b> tap <b>⇄ Swap</b> next to a player${R.subs ? ' or sub' : ''} and choose who comes in. Tap <b>C</b> / <b>VC</b> to change captain. Then tap <b>Update team</b>. Open until ${esc(lockTxt(G.ms.find(x => x.match_id === FX.mid) || { starts_at: new Date().toISOString() }))}.</p>` : ''}
       <div class="xi">${FX.players.length ? FX.players.map(id => `<span class="p">${esc(pname(id))} <span class="faint small">${esc(G.ix.player[id]?.code || '')}</span><button class="cv${FX.c === id ? ' on' : ''}" data-act="fxc" data-v="${esc(id)}" aria-label="Captain">C</button><button class="cv vc${FX.vc === id ? ' on' : ''}" data-act="fxvc" data-v="${esc(id)}" aria-label="Vice-captain">VC</button><button class="cv sw" data-act="fxswap" data-v="${esc(id)}" aria-label="Swap ${esc(pname(id))}">⇄ Swap</button></span>`).join('') : '<p class="faint">No players picked yet.</p>'}</div>
       ${R.subs ? `<h4 class="fx-subh">🔁 Subs <span class="faint small">1 from each team · come in if a starter doesn’t play</span></h4><div class="xi subs">${[0, 1].slice(0, R.subs).map(i => { const id = FX.subs[i];
@@ -1274,6 +1274,18 @@ async function gamesClick(act, el, v) {
   if (act === 'fxlist') { S.cache.fxView = 'list'; window.scrollTo({ top: 0, behavior: 'smooth' }); showTab(); return true; }
   if (act === 'fxc') { FX.c = v; if (FX.vc === v) FX.vc = ''; drawFX(); return true; }
   if (act === 'fxvc') { FX.vc = v; if (FX.c === v) FX.c = ''; drawFX(); return true; }
+  if (act === 'fxsave' && el.dataset.ready !== '1') {
+    const m = G.ms.find(x => x.match_id === FX.mid), R = fxRule(m), all = [...FX.players, ...(FX.subs || [])];
+    const msg = FX.players.length < R.size ? `Pick ${R.size - FX.players.length} more player${R.size - FX.players.length === 1 ? '' : 's'} from the team lists below.`
+      : (FX.subs || []).length < R.subs ? `Pick ${R.subs - FX.subs.length} sub${R.subs - FX.subs.length === 1 ? '' : 's'} (1 from each team) from the lists below.`
+      : !FX.c || !FX.vc ? `Almost done! Tap ${!FX.c && !FX.vc ? 'C next to your captain and VC next to your vice-captain' : !FX.c ? 'C next to your captain' : 'VC next to your vice-captain'}, then Save team.`
+      : 'Check your team: at least 3 players from each team, and subs from different teams.';
+    toast(msg, 'err');
+    const go = FX.players.length < R.size || (FX.subs || []).length < R.subs ? $('#fxm .pool')?.closest('.grid') : $('#fxm .xi')?.closest('section');
+    go?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (go && !(FX.players.length < R.size)) { go.classList.remove('flash'); void go.offsetWidth; go.classList.add('flash'); }
+    return true;
+  }
   if (act === 'fxsave') { busy(el, true); await api.saveFantasyMatch({ match_id: FX.mid, players: FX.players, ...(FX.subs && FX.subs.length ? { subs: FX.subs } : {}), captain: FX.c, vice: FX.vc }); toast(`Team saved ✓ You can change it any time until ${lockTxt(G.ms.find(x => x.match_id === FX.mid) || { starts_at: new Date().toISOString() })}`, 'ok'); const pend = ls.get('lcl.join'); if (pend) return joinByCode(pend), true; showTab(); return true; }
   if (act === 'fsync') { busy(el, true); await syncFixtures(false); showTab(); return true; }
   return false;
