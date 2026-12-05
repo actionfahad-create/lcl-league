@@ -328,3 +328,27 @@ nav.tabs{background:rgba(6,14,36,.97);-webkit-backdrop-filter:blur(12px);backdro
 .ct-mh{display:flex;justify-content:space-between;align-items:center;font-size:13px}
 .ct-mh b{color:#ffd54a}.ct-mh .full{color:#4ade80;font-weight:700}
 .ct-mine .ct-ms{border-top:0;margin-top:6px;padding-top:0}
+/* ---- round 2: contests, LCL Battle, warnings, results, gifts */
+.ct-wait{font-weight:700;color:#4ade80;font-size:13px;white-space:nowrap}
+.ct.lclb{border:1px solid rgba(168,85,247,.6)!important;background:linear-gradient(135deg,rgba(168,85,247,.18),rgba(255,196,0,.08))}
+.ct-need{margin:10px 0 14px;padding:12px 14px;border-radius:14px;background:rgba(239,68,68,.14);border:2px solid #ef4444;color:#fecaca}
+.ct-need b{color:#fff}.ct-need ol{margin:8px 0 10px 20px;padding:0}.ct-need li{margin:3px 0;color:#fee2e2}
+.ct-need .btn{background:#ef4444;color:#fff;border-color:#ef4444}
+.cr-m{margin:14px 0 6px}.cr-m h4{margin:0 0 8px;font-size:16px}
+.cr{padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);margin:6px 0}
+.cr-h{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:baseline;font-size:14px}
+.cr-h b.me{color:#ffd54a}.cr summary{cursor:pointer;font-size:12px;color:var(--muted,#9aa);margin-top:6px}
+.cr-l{margin:6px 0 0 18px;padding:0;font-size:13px}.cr-l li{display:flex;justify-content:space-between;padding:2px 0}.cr-l li.me{color:#ffd54a;font-weight:700}
+.gift{text-align:center;display:grid;gap:10px;min-width:min(86vw,380px)}
+.gift-i{padding:16px;border-radius:16px;background:radial-gradient(120% 120% at 50% 0%,rgba(255,196,0,.25),rgba(236,72,153,.12) 60%,transparent);border:1px solid rgba(255,196,0,.5)}
+.gift-e{font-size:56px;line-height:1;animation:giftPop .6s ease}
+@keyframes giftPop{0%{transform:scale(.3)}70%{transform:scale(1.15)}100%{transform:scale(1)}}
+.gift-c{font-size:22px;font-weight:800;color:#ffd54a;margin-top:6px}
+.gift-f{display:grid;gap:10px;min-width:min(88vw,420px)}.gift-f label{display:grid;gap:4px;font-size:13px}
+.gift-n{display:flex;gap:8px}.gift-n label{display:block}.gift-n input{position:absolute;opacity:0}
+.gift-n span{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;border:1px solid rgba(255,196,0,.5);font-weight:800;cursor:pointer}
+.gift-n input:checked + span{background:#ffd54a;color:#1a1300}
+.ok-note{color:#4ade80;font-weight:700;margin:0}
+.cel-adm .cel-row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 0;border-bottom:1px dashed rgba(255,255,255,.12)}
+.gift-f textarea{font:inherit;font-size:14px;line-height:1.4}
+.gift-n{flex-wrap:wrap}.gift-n span{width:40px;height:40px}

@@ -91,13 +91,23 @@ function modal(html, opt = {}) {
   return new Promise(res => {
     const m = document.createElement('div'); m.className = 'modal'; m.innerHTML = `<div class="glass" role="dialog" aria-modal="true">${html}</div>`;
     document.body.appendChild(m);
-    const close = v => { m.remove(); removeEventListener('keydown', k); res(v); };
+    const close = v => { const out = opt.collect && v != null && v !== '' ? { v, ...opt.collect(m) } : v; m.remove(); removeEventListener('keydown', k); res(out); };
+    if (opt.onOpen) opt.onOpen(m);
     const k = e => { if (e.key === 'Escape') close(null); };
     addEventListener('keydown', k);
     m.addEventListener('click', e => { if (e.target === m) close(null); const b = e.target.closest('[data-v]'); if (b) { if (opt.check && !opt.check(b)) { const i = $('input', m); if (i) { i.focus(); i.style.borderColor = 'var(--red,#f87171)'; } return; } close(b.dataset.v); } });
     setTimeout(() => ($('input', m) || $('[data-v]:last-child', m) || m).focus?.(), 30);
   });
 }
+// today's LCL birthdays & anniversaries (from the website's wishes list, India date)
+let CEL_CACHE = null;
+async function celebrationsToday() {
+  if (!CEL_CACHE) { try { CEL_CACHE = await (await fetch('/data/celebrations.json', { cache: 'no-cache' })).json(); } catch (_) { CEL_CACHE = []; } }
+  const md = new Date(Date.now() + 5.5 * 36e5).toISOString().slice(5, 10);
+  return (CEL_CACHE || []).filter(c => c.md === md);
+}
+const nameKey = n => String(n || '').toLowerCase().replace(/[^a-z ]/g, ' ').split(/\s+/).filter(w => w.length > 1);
+const nameMatch = (a, b) => { const x = nameKey(a), y = nameKey(b); return !!x.length && !!y.length && x[0] === y[0] && (x.length < 2 || y.length < 2 || x[1][0] === y[1][0]); };
 const confirmBox = (title, text, yes = 'Yes', cls = 'gold') => modal(`<h4>${esc(title)}</h4><p class="muted">${esc(text)}</p><div class="row"><button class="btn" data-v="">Cancel</button><button class="btn ${cls}" data-v="1">${esc(yes)}</button></div>`);
 const initials = n => String(n || '?').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase();
 const avatar = (url, name, cls = 'av') => url ? `<img class="${cls}" src="${esc(url)}" alt="">` : `<span class="${cls}" aria-hidden="true">${esc(initials(name))}</span>`;
@@ -235,6 +245,11 @@ async function liveApi() {
     async myContests() { return ok(await sb.rpc('my_contests')) || []; },
     async wallet() { return (ok(await sb.rpc('my_wallet')) || [])[0] || null; },
     async claimBonus() { return (ok(await sb.rpc('claim_bonus')) || [])[0] || null; },
+    async contestBoard() { return ok(await sb.rpc('contest_board')) || []; },
+    async myGifts() { return ok(await sb.rpc('my_gifts')) || []; },
+    async celebrate() { return ok(await sb.rpc('celebrate_today')) || 0; },
+    async giftsSeen(ids) { ok(await sb.rpc('gifts_seen', { p_ids: ids })); },
+    async gift(u, n, kind, msg) { return ok(await sb.rpc('admin_gift', { p_user: u, p_coins: n, p_kind: kind, p_message: msg })); },
     async coinLog() { return ok(await sb.rpc('my_coin_log')) || []; },
     async coinsBoard() { return ok(await sb.rpc('coins_board')) || []; },
     async unsettled() { return ok(await sb.rpc('unsettled_matches')) || []; },
@@ -265,7 +280,7 @@ function demoApi() {
     { id: 1, team: 'INDIAA', player_name: 'Demo Batter', role: 'Batter', jersey: 7, is_captain: true, status: 'approved' },
     { id: 2, team: 'INDIAA', player_name: 'Demo Bowler', role: 'Bowler', jersey: 11, is_captain: false, status: 'approved' },
     { id: 3, team: 'INDIAA', player_name: 'New Signing', role: 'All-rounder', jersey: 21, is_captain: false, status: 'pending' }];
-  const log = [], gp = [], gf = [], ct = [], wal = {}, clog = [];
+  const log = [], gp = [], gf = [], ct = [], wal = {}, clog = [], gifts = [];
   const coin = (u, d, why) => { const w = wal[u] = wal[u] || { coins: 0, at: Date.now() }; if (w.coins + d < 0) throw new Error(`You need ${-d} gold coin${d === -1 ? '' : 's'} for this. You get 1 free coin every 10 hours.`); w.coins += d; clog.push({ u, d, why, at: new Date().toISOString() }); };
   let cur = null; const subs = [];
   const fire = ev => subs.forEach(cb => setTimeout(() => cb(ev, cur), 0));
@@ -365,10 +380,15 @@ function demoApi() {
     async myFantasyMatches() { return gf.filter(r => r.user_id === me().id).map(r => ({ ...r })); },
     async saveFantasyMatch(r) { await wait(); const m = matches.find(x => x.match_id === r.match_id); need(m && Date.now() < Date.parse(m.starts_at) && new Set(r.players).size === 6 && r.players.includes(r.captain) && r.players.includes(r.vice) && r.captain !== r.vice); const i = gf.findIndex(x => x.user_id === me().id && x.match_id === r.match_id); const row = { ...r, user_id: me().id }; i >= 0 ? gf[i] = row : gf.push(row); },
     async gamesPredictions() { return gp.filter(r => { const m = matches.find(x => x.match_id === r.match_id); return m && Date.now() >= Date.parse(m.starts_at); }).map(r => ({ ...r, who: r.user_id, name: (users.find(u => u.id === r.user_id)?.full_name || 'Member').split(' ')[0], is_me: r.user_id === me().id })); },
-    async contestStatus(mid) { return [3, 5, 10].map(size => { const pub = ct.filter(c => c.match_id === mid && c.size === size && !c.code), open = pub.find(c => c.users.length < size && !c.users.includes(me().id)); return { size, mine: pub.filter(c => c.users.includes(me().id)).length, contests: pub.length, open_id: open ? open.id : null, open_filled: open ? open.users.length : 0, fee: open ? open.fee || 0 : feeFor(matches.find(x => x.match_id === mid)) }; }); },
-    async joinContest(mid, size) { await wait(); need(gf.some(r => r.user_id === me().id && r.match_id === mid)); const pub = ct.filter(x => x.match_id === mid && x.size === size && !x.code); if (pub.filter(x => x.users.includes(me().id)).length >= 4) throw new Error(`You can join up to 4 ${size}-player contests per match.`); let c = pub.find(x => x.users.length < size && !x.users.includes(me().id)); const fe = feeFor(matches.find(x => x.match_id === mid)); if (!c) { if (pub.length >= 10) throw new Error(`All 10 ${size}-player contests for this match are full.`); c = { id: ct.length + 1, match_id: mid, size, code: null, fee: fe, users: ['u-owner', 'u-x'].slice(0, size - 1 > 1 ? 1 : 0) }; ct.push(c); } if (c.fee) coin(me().id, -c.fee, 'contest'); c.users.push(me().id); return c.id; },
+    async contestStatus(mid) { return [3, 5, 10].map(size => { const pub = ct.filter(c => c.match_id === mid && c.size === size && !c.code), oi = pub.findIndex(c => c.users.length < size), open = pub[oi]; return { size, mine: pub.filter(c => c.users.includes(me().id)).length, contests: pub.length, open_id: open ? open.id : null, open_filled: open ? open.users.length : 0, fee: open ? open.fee || 0 : feeFor(matches.find(x => x.match_id === mid)), in_open: !!open && open.users.includes(me().id), open_no: open ? oi + 1 : null }; }); },
+    async joinContest(mid, size) { await wait(); need(gf.some(r => r.user_id === me().id && r.match_id === mid)); const pub = ct.filter(x => x.match_id === mid && x.size === size && !x.code); if (pub.filter(x => x.users.includes(me().id)).length >= 4) throw new Error(`You can join up to 4 ${size}-player contests per match.`); let c = pub.find(x => x.users.length < size); if (c && c.users.includes(me().id)) throw new Error(`You are in ${size}-player contest #${pub.indexOf(c) + 1} already. The next one opens when it is full.`); const fe = feeFor(matches.find(x => x.match_id === mid)); if (!c) { if (pub.length >= 10) throw new Error(`All 10 ${size}-player contests for this match are full.`); c = { id: ct.length + 1, match_id: mid, size, code: null, fee: fe, users: ['u-owner', 'u-x'].slice(0, size - 1 > 1 ? 1 : 0) }; ct.push(c); } if (c.fee) coin(me().id, -c.fee, 'contest'); c.users.push(me().id); let L = ct.find(x => x.match_id === mid && x.size === 100); if (!L) { L = { id: ct.length + 1, match_id: mid, size: 100, code: null, fee: 0, users: [] }; ct.push(L); } if (!L.users.includes(me().id)) L.users.push(me().id); return c.id; },
     async createChallenge(mid, size) { await wait(); need(gf.some(r => r.user_id === me().id && r.match_id === mid)); const code = Math.random().toString(36).slice(2, 8).toUpperCase(); const fe = feeFor(matches.find(x => x.match_id === mid)); if (fe) coin(me().id, -fe, 'challenge'); ct.push({ id: ct.length + 1, match_id: mid, size, code, fee: fe, users: [me().id], by: me().id }); return code; },
     async wallet() { const w = wal[me().id]; let welcome = false, bonus = 0; if (!w) { wal[me().id] = { coins: 0, at: Date.now() }; coin(me().id, 10, 'welcome'); welcome = true; } const x = wal[me().id]; return { coins: x.coins, diamonds: 0, next_bonus_at: new Date(x.at + 36e6).toISOString(), welcome, bonus }; },
+    async contestBoard() { return []; },
+    async myGifts() { return gifts.filter(g => g.u === me().id && !g.seen); },
+    async celebrate() { const cel = await celebrationsToday(), d = new Date(Date.now() + 5.5 * 36e5).toISOString().slice(0, 10); if (!cel.length || gifts.some(g => g.u === me().id && g.day === d)) return 0; const n = 2 + Math.floor(Math.random() * 6), b = cel.filter(c => c.t === 'bday').map(c => c.n).join(' & '); coin(me().id, n, 'birthday'); gifts.push({ id: gifts.length + 1, u: me().id, day: d, coins: n, kind: 'birthday', message: `🎂 Today is ${b}'s birthday! Happy Birthday ${b}! 🎉 The whole LCL family is celebrating, and here is a gift for you to join the party. 🏏` }); return n; },
+    async giftsSeen(ids) { gifts.forEach(g => { if (ids.includes(g.id)) g.seen = 1; }); },
+    async gift(u, n, kind, msg) { coin(u, n, kind); gifts.push({ id: gifts.length + 1, u, coins: n, kind, message: msg }); return n; },
     async claimBonus() { const w = wal[me().id]; if (Date.now() - w.at < 36e6) throw new Error('Your next free coin is not ready yet.'); w.at = Date.now(); coin(me().id, 1, 'bonus'); return { coins: w.coins, diamonds: 0, next_bonus_at: new Date(w.at + 36e6).toISOString(), welcome: false, bonus: 1 }; },
     async coinLog() { return clog.filter(r => r.u === me().id).slice().reverse().map(r => ({ delta: r.d, reason: r.why, created_at: r.at })); },
     async coinsBoard() { return Object.entries(wal).sort((a, b) => b[1].coins - a[1].coins).map(([u, w]) => ({ name: (users.find(x => x.id === u)?.full_name || 'Member').split(' ')[0], coins: w.coins, is_me: u === me().id })); },
@@ -913,7 +933,7 @@ async function gamesState(withBoards) {
   const s9 = ms.filter(m => (fxById[m.match_id] || ix.result[m.match_id]) && realMatch(m));
   const T = {}; tl.forEach(r => { (T[r.match_id] = T[r.match_id] || {})[r.pick] = +r.votes; });
   const ctRows = withBoards ? await api.myContests().catch(() => []) : [];
-  G = { ct: ctRows, feed, ix, ms: s9, fxById, P: Object.fromEntries(mineP.map(r => [r.match_id, r])), FM: Object.fromEntries(mineF.map(r => [r.match_id, r])), T, gp, gf, draft: G?.draft || {} };
+  G = { ct: ctRows, fixF, feed, ix, ms: s9, fxById, P: Object.fromEntries(mineP.map(r => [r.match_id, r])), FM: Object.fromEntries(mineF.map(r => [r.match_id, r])), T, gp, gf, draft: G?.draft || {} };
   return G;
 }
 // from 6 Dec 2026 (IST) teams, picks and contests lock 30 minutes before the scheduled start; earlier matches lock at the start
@@ -1083,9 +1103,21 @@ function drawFX() {
 async function refreshWallet(announce) {
   let w = null; try { w = await api.wallet(); } catch (_) { return null; }
   if (!w) return null; S.wallet = w; $$('[data-coins]').forEach(e => { e.textContent = w.coins; }); $$('[data-dia]').forEach(e => { e.textContent = w.diamonds || 0; }); $$('.coinchip').forEach(e => { e.hidden = false; });
-  if (announce !== false) { if (w.welcome) toast('🎁 Welcome! You got 10 free gold coins for fantasy contests', 'ok'); }
+  if (announce !== false) { if (w.welcome) toast('🎁 Welcome! You got 10 free gold coins for fantasy contests', 'ok');
+    (async () => { try { if (await api.celebrate()) await refreshWallet(false); } catch (_) { } showGifts(); })(); }
   bonusTick();
   return w;
+}
+// gifts from the LCL admin (birthday, anniversary...): shown once as a popup
+const GIFT_SHOWN = new Set();
+async function showGifts() {
+  const uid = S.profile && S.profile.id; if (!uid || GIFT_SHOWN.has(uid)) return; GIFT_SHOWN.add(uid);
+  let gs = []; try { gs = await api.myGifts(); } catch (_) { return; } if (!gs.length) return;
+  const icon = k => k === 'birthday' ? '🎂' : k === 'anniversary' ? '💍' : '🎁';
+  await modal(`<div class="gift">${gs.map(g => `<div class="gift-i"><div class="gift-e">${icon(g.kind)}</div><h4>${g.message && /^🎂 Today is|^💍 Today is/.test(g.message) ? '🎉 Celebration gift!' : g.kind === 'birthday' ? 'Happy Birthday!' : g.kind === 'anniversary' ? 'Happy Anniversary!' : 'A gift for you!'}</h4>
+    ${g.message ? `<p>${esc(g.message)}</p>` : ''}<div class="gift-c">+${g.coins} 🪙 gold coin${g.coins === 1 ? '' : 's'}</div></div>`).join('')}
+    <p class="faint small">From the Legendary Cricket League family 🏏</p><button class="btn gold" data-v="ok">Thank you! 🙏</button></div>`);
+  api.giftsSeen(gs.map(g => g.id)).catch(() => { });
 }
 // live login-bonus countdown (header chip + wallet card); 1 coin can be claimed 10 hours after the last claim
 const BONUS_MS = 10 * 36e5;
@@ -1118,10 +1150,20 @@ async function settleGold() {
   return n;
 }
 const feeFor = m => m && Date.parse(m.starts_at) >= GOLD_FROM ? 1 : 0;
-const REASON = { contest: '⚔️ Contest entry', welcome: '🎁 Welcome coins', bonus: '⏰ Login bonus', challenge: '🤝 Challenge entry', refund: '↩️ Refund · not enough players', win: '🏆 Challenge won' };
+const REASON = { birthday: '🎂 Birthday gift', anniversary: '💍 Anniversary gift', gift: '🎁 Gift from LCL', contest: '⚔️ Contest entry', welcome: '🎁 Welcome coins', bonus: '⏰ Login bonus', challenge: '🤝 Challenge entry', refund: '↩️ Refund · not enough players', win: '🏆 Challenge won' };
 // ---- contests: 🪙 Gold (3/5/10 battles + private challenges; 1 coin from 6 Dec, winner 2) and 💎 Diamond (admin-hosted, later)
-const PRIZE = { 3: 2, 5: 3, 10: 5 }, MIN_PLAYERS = 3;
-const C_NAMES = { 3: '⚔️ 3-player battle', 5: '🔥 5-player battle', 10: '🏟️ 10-player league' };
+function fxMissing() {
+  if (!FX) return [];
+  const m = G.ms.find(x => x.match_id === FX.mid), R = fxRule(m), out = [];
+  if (FX.players.length < R.size) out.push(`Pick ${R.size - FX.players.length} more player${R.size - FX.players.length === 1 ? '' : 's'} (${FX.players.length}/${R.size})`);
+  if (R.subs && (FX.subs || []).length < R.subs) out.push(`Pick ${R.subs - (FX.subs || []).length} sub${R.subs - (FX.subs || []).length === 1 ? '' : 's'} — 1 from each team`);
+  if (!FX.c) out.push('Tap <b>C</b> next to your captain');
+  if (!FX.vc) out.push('Tap <b>VC</b> next to your vice-captain');
+  out.push('Tap <b>Save team</b> at the top');
+  return out;
+}
+const PRIZE = { 3: 2, 5: 3, 10: 5, 100: 5 }, MIN_PLAYERS = 3;
+const C_NAMES = { 3: '⚔️ 3-player battle', 5: '🔥 5-player battle', 10: '🏟️ 10-player league', 100: '👑 LCL Battle' };
 async function drawContests() {
   const el = $('#fxct'); if (!el || !FX) return;
   const mid = FX.mid, saved = !!FX.saved;
@@ -1136,26 +1178,37 @@ async function drawContests() {
   const MAX_MINE = 4, MAX_SETS = 10;
   const pubMine = {}; Object.entries(memb).forEach(([id, rows]) => { const r0 = rows[0]; if (!r0.is_private) (pubMine[r0.size] = pubMine[r0.size] || []).push({ id, no: r0.no, rows, members: r0.members }); });
   const card = r => { const f = gold ? +(r.fee ?? mfee) || 0 : 0, mine = (pubMine[r.size] || []).sort((x, y) => x.no - y.no), left = r.size - (r.open_filled || 0);
-    const canJoin = saved && coins >= f && r.mine < MAX_MINE && (r.open_id || r.contests < MAX_SETS);
-    const why = r.mine >= MAX_MINE ? `You’re in ${MAX_MINE} of these — the most per match` : !r.open_id && r.contests >= MAX_SETS ? `All ${MAX_SETS} contests are full` : `Starts a new contest (#${r.contests + 1} of ${MAX_SETS})`;
+    const full10 = !r.open_id && r.contests >= MAX_SETS, maxed = r.mine >= MAX_MINE;
+    const btn = !saved ? `<button type="button" class="btn sm gold" data-act="ctneed">Join · ${tag(f)}</button>`
+      : maxed ? '<span class="ct-ok">✓ Max 4</span>'
+      : r.in_open ? `<span class="ct-wait">✓ In #${r.open_no}</span>`
+      : full10 ? '<span class="faint small">All full</span>'
+      : `<button type="button" class="btn sm gold" data-act="ctjoin" data-v="${r.size}" ${coins >= f ? '' : 'disabled'}>Join${r.open_id ? ` #${r.open_no}` : ''} · ${tag(f)}</button>`;
+    const line = full10 ? `All ${MAX_SETS} contests are full` : r.open_id ? `Contest #${r.open_no}: ${r.open_filled}/${r.size} joined · ${left} spot${left === 1 ? '' : 's'} left${r.in_open ? ' · the next one opens when it’s full' : ''}` : `Contest #${r.contests + 1} opens when you join`;
     return `<div class="ct goldc${r.mine ? ' on' : ''}"><div class="ct-h"><b>${C_NAMES[r.size]}</b><span>${r.size} spots · ${tag(f)}${gold ? ` · 🏆 ${PRIZE[r.size]} coins` : ''}</span></div>
-      <div class="ct-sets"><span>${r.contests} of ${MAX_SETS} contests started</span><span>You: ${r.mine}/${MAX_MINE}</span></div>
       ${r.open_id ? `<div class="ct-bar"><i style="width:${Math.round((r.open_filled || 0) / r.size * 100)}%"></i></div>` : ''}
-      <div class="ct-f"><span class="${r.open_id && left <= 1 ? 'hot' : ''}">${r.open_id ? `Next open: ${r.open_filled}/${r.size} · ${left} spot${left === 1 ? '' : 's'} left` : why}</span>
-      ${r.mine >= MAX_MINE ? '<span class="ct-ok">✓ Max</span>' : `<button type="button" class="btn sm gold" data-act="ctjoin" data-v="${r.size}" ${canJoin ? '' : 'disabled'}>${r.mine ? 'Join another' : 'Join'} · ${tag(f)}</button>`}</div>
+      <div class="ct-f"><span class="${r.open_id && left <= 1 ? 'hot' : ''}">${line}</span>${btn}</div>
+      <div class="ct-sets"><span>${r.contests} of ${MAX_SETS} contests started</span><span>You: ${r.mine}/${MAX_MINE}</span></div>
       ${mine.map(c => `<div class="ct-mine"><div class="ct-mh"><b>#${c.no}</b><span class="${c.members >= r.size ? 'full' : ''}">${c.members >= r.size ? `Full · ${c.members}/${r.size} ✓` : `${c.members}/${r.size} · ${c.members >= MIN_PLAYERS ? 'on' : `needs ${MIN_PLAYERS - c.members} more to play`}`}</span></div><div class="ct-ms">${who(c.id)}</div></div>`).join('')}</div>`; };
+  const lcl = (pubMine[100] || [])[0];
+  const lclCard = `<div class="ct lclb${lcl ? ' on' : ''}"><div class="ct-h"><b>👑 LCL Battle</b><span>Free${gold ? ` · 🏆 ${PRIZE[100]} coins` : ''}</span></div>
+    <div class="ct-f"><span>${lcl ? `You’re in · ${lcl.members} fan${lcl.members === 1 ? '' : 's'} so far` : 'Join any battle or challenge below and you’re in automatically'}</span>${lcl ? '<span class="ct-ok">✓ In</span>' : ''}</div>
+    ${lcl ? `<div class="ct-ms">${who(lcl.id)}</div>` : ''}</div>`;
+  const miss = saved ? [] : fxMissing();
+  const warn = saved ? '' : `<div class="ct-need" role="alert"><b>⚠️ You can’t join contests yet — your team isn’t saved.</b><ol>${miss.map(x => `<li>${x}</li>`).join('')}</ol><button type="button" class="btn sm" data-act="ctneed">Show me</button></div>`;
   el.innerHTML = `<section class="sec glass ctw">
     ${gold ? `<div class="wal"><div class="wal-c">🪙 <b data-coins>${coins}</b><small>gold</small><span class="wal-d">💎 <b data-dia>${dia}</b><small>diamonds</small></span></div><div class="wal-t"><b>Free gold coin every 10 hours</b><span>Claim it, and the next 10 hours start from that moment. Come back any time — your coin waits for you.</span>
         <div class="wal-p"><i data-bonusbar></i></div><button type="button" class="btn gold sm" data-act="claim" disabled>…</button></div>
       ${lg.length ? `<details class="wal-h"><summary>History</summary><div class="list">${lg.slice(0, 12).map(r => `<div class="kvl"><span>${REASON[r.reason] || esc(r.reason)}${r.code ? ` <span class="faint small">${esc(r.code)}</span>` : ''}</span><span class="${r.delta > 0 ? 'up' : 'dn'}">${r.delta > 0 ? '+' : ''}${r.delta}</span></div>`).join('')}</div></details>` : ''}</div>` : ''}
     <h3 class="tier gld">🪙 Gold contests <span>${gold ? (mfee ? '1 coin entry' : 'free for this match') : 'for fun'}</span></h3>
-    <p>${saved ? `Join as many as you like — your same team plays in all of them.${gold ? ` Prizes: 3-player <b>2 coins</b> · 5-player <b>3 coins</b> · 10-player <b>5 coins</b>. Each contest needs at least ${MIN_PLAYERS} players — with fewer, no prize and your coin comes back.` : ''}${gold && !mfee ? ' <b>Free today</b> — from 6 Dec each entry costs 1 gold coin.' : ''}` : '<b>Save your team first</b>, then join contests.'}</p>
+    <p>${saved ? `Your same team plays in every contest. Each battle fills one at a time — when it’s full, the next one opens.${gold ? ` Prizes: 3-player <b>2 coins</b> · 5-player <b>3 coins</b> · 10-player <b>5 coins</b>. Each contest needs at least ${MIN_PLAYERS} players — with fewer, no prize and your coin comes back.` : ''}${gold && !mfee ? ' <b>Free today</b> — from 6 Dec each entry costs 1 gold coin.' : ''}` : '<b>Save your team first</b>, then join contests.'}</p>
+    ${warn}${lclCard}
     <div class="ct on all"><div class="ct-h"><b>🌍 Overall leaderboard</b><span>Everyone · free</span></div><div class="ct-f"><span>Every saved team is in automatically</span><span class="ct-ok">✓ In</span></div></div>
     <div class="ct-g">${st.map(card).join('')}</div>
     <h3 style="margin-top:18px">🤝 Challenge your friends</h3><p>Make a private contest and send the code. Only people with the code can join. Same prizes, and at least ${MIN_PLAYERS} players needed${gold && mfee ? ' — otherwise your coin comes back' : ''}.</p>
     ${Object.values(priv).map(c => `<div class="ct on goldc"><div class="ct-h"><b>Code ${esc(c.code)}</b><span>${c.members}/${c.size} joined${gold && PRIZE[c.size] ? ` · 🏆 ${PRIZE[c.size]} coins` : ''}</span></div><div class="ct-f"><span class="small">${c.members < MIN_PLAYERS ? `Needs ${MIN_PLAYERS - c.members} more to play` : 'Ready to play ✓'}</span>
       <a class="btn sm" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`⚔️ I challenge you in LCL fantasy! ${tcode(m.team_a)} v ${tcode(m.team_b)}\nJoin my ${c.size}-player challenge with code *${c.code}*${c.fee ? ` (1 gold coin, winner gets ${PRIZE[c.size] || 2} 🪙)` : gold ? ` (free today, winner gets ${PRIZE[c.size] || 2} 🪙)` : ''} before the match starts 🔥\nNew here? You get 10 free gold coins when you sign up.\n\n👉 ${location.origin}/account#join=${c.code}`)}">📲 Send code</a></div><div class="ct-ms">${c.names.map(n => `<span class="ct-m${/\(you\)$/.test(n) ? ' me' : ''}">${esc(n)}</span>`).join('')}</div></div>`).join('')}
-    <div class="ct-new">${[3, 5, 10].map(n => `<button type="button" class="btn sm${gold ? ' gold' : ''}" data-act="ctnew" data-v="${n}" ${saved && coins >= mfee ? '' : 'disabled'}>+ ${n}-player challenge${gold ? ` · ${tag(mfee)} · 🏆 ${PRIZE[n]}` : ''}</button>`).join('')}</div>
+    <div class="ct-new">${[3, 5, 10].map(n => `<button type="button" class="btn sm${gold ? ' gold' : ''}" data-act="${saved ? 'ctnew' : 'ctneed'}" data-v="${n}" ${!saved || coins >= mfee ? '' : 'disabled'}>+ ${n}-player challenge${gold ? ` · ${tag(mfee)} · 🏆 ${PRIZE[n]}` : ''}</button>`).join('')}</div>
     ${gold && saved && coins < mfee ? `<p class="faint small" style="margin-top:8px">No gold coins left. Claim your next free coin at the top when the timer reaches zero.</p>` : ''}
     <div class="search" style="margin-top:12px"><input class="inp" name="ctcode" maxlength="8" placeholder="Have a code? e.g. 7KD3QX" style="text-transform:uppercase"><button type="button" class="btn blue" data-act="ctcode">Join</button></div>
     ${gold ? `<h3 class="tier dia" style="margin-top:20px">💎 Diamond contests <span>coming soon</span></h3><div class="ct dia-soon"><div class="ct-h"><b>Private contests hosted by the LCL admin</b><span>💎 ${dia}</span></div><div class="ct-f"><span class="small">Diamond contests will open later. Everyone starts with 0 diamonds.</span></div></div>
@@ -1200,12 +1253,34 @@ VIEWS.board = async () => {
     : '<p class="faint">No scored matches yet. Points appear once the scorecard of a match you picked is on the website.</p>';
   const meP = pred.findIndex(r => r.me), meF = fan.findIndex(r => r.me);
   const cb = await api.coinsBoard().catch(() => null);
+  const resSec = await contestResultsHtml();
   const coinsSec = cb && cb.length ? `<section class="sec glass"><h3>🪙 Gold coins</h3><p>Most gold coins right now</p><table class="t4-board"><thead><tr><th>#</th><th>Member</th><th>Coins</th></tr></thead><tbody>${cb.map((r, i) => `<tr class="${r.is_me ? 'me' : ''}"><td>${i + 1}</td><td>${esc(r.name)}${r.is_me ? ' <span class="chip">You</span>' : ''}</td><td><b>🪙 ${r.coins}</b></td></tr>`).join('')}</tbody></table></section>` : '';
   return hero('Leaderboard · ' + esc(G.feed.season), `${played} S09 scorecard${played === 1 ? '' : 's'} on the website${meP >= 0 ? ` · You’re <b style="color:var(--gold)">#${meP + 1}</b> in predictions` : ''}${meF >= 0 ? ` and <b style="color:var(--gold)">#${meF + 1}</b> in fantasy` : ''}`) +
     `<div class="grid"><section class="sec glass"><h3>🎯 Predictions</h3><p>Season points from match predictions</p>${table(pred, 'Points')}</section>
-     <section class="sec glass"><h3>⭐ Fantasy</h3><p>Season points from match fantasy teams</p>${table(fan, 'Points')}</section>${coinsSec}</div>
+     <section class="sec glass"><h3>⭐ Fantasy</h3><p>Season points from match fantasy teams</p>${table(fan, 'Points')}</section>${coinsSec}</div>${resSec}
      <p class="faint small" style="text-align:center">Members are shown by first name. Picks become visible to others once a match starts. Points update when the website adds each scorecard.</p>`;
 };
+
+// ---- contest results for everyone: every battle, challenge and LCL Battle of matches in the last 14 days
+async function contestResultsHtml() {
+  let rows = []; try { rows = await api.contestBoard(); } catch (_) { return ''; } if (!rows.length) return '';
+  const byM = {}; rows.forEach(r => { const m = (byM[r.match_id] = byM[r.match_id] || {}), c = (m[r.contest_id] = m[r.contest_id] || { size: r.size, no: r.no, priv: r.is_private, settled: r.settled, rows: [] }); c.rows.push(r); });
+  const order = Object.keys(byM).sort((a, b) => { const fa = G.fxById[a], fb = G.fxById[b]; return Date.parse(fb?.start || 0) - Date.parse(fa?.start || 0); });
+  const rank = c => [3, 5, 10, 100].indexOf(c.size) + (c.priv ? 10 : 0);
+  const blocks = order.map(mid => {
+    const fx = G.fxById[mid] || {}, r = G.ix.result[mid], cs = Object.values(byM[mid]).sort((a, b) => (b.size === 100) - (a.size === 100) || rank(a) - rank(b) || a.no - b.no);
+    const body = cs.map(c => {
+      const name = c.size === 100 ? '👑 LCL Battle' : c.priv ? `🤝 Challenge (${c.size})` : `${C_NAMES[c.size]} #${c.no}`, pz = PRIZE[c.size] || 0;
+      if (c.rows.length < MIN_PLAYERS) return `<div class="cr"><div class="cr-h"><b>${name}</b><span class="faint small">${c.rows.length} player${c.rows.length === 1 ? '' : 's'} · not enough to play</span></div></div>`;
+      if (!r) return `<div class="cr"><div class="cr-h"><b>${name}</b><span class="faint small">${c.rows.length} players · waiting for the scorecard</span></div></div>`;
+      const st = c.rows.map(x => ({ ...x, pts: x.players ? fantasyPoints(G.fixF(x), r)?.total || 0 : 0 })).sort((a, b) => b.pts - a.pts), top = st[0].pts;
+      return `<div class="cr"><div class="cr-h"><b>${name}</b><span>🏆 ${st.filter(x => x.pts === top).map(x => `<b class="${x.is_me ? 'me' : ''}">${esc(x.name)}</b>`).join(' & ')} · ${top} pts${pz ? ` · +${pz} 🪙` : ''}</span></div>
+        <details><summary>Standings (${st.length})</summary><ol class="cr-l">${st.map(x => `<li class="${x.is_me ? 'me' : ''}"><span>${esc(x.name)}${x.is_me ? ' (you)' : ''}</span><b>${x.pts}</b></li>`).join('')}</ol></details></div>`;
+    }).join('');
+    return `<div class="cr-m"><h4>${esc(tcode(fx.a || ''))} v ${esc(tcode(fx.b || ''))} <span class="faint small">${fx.start ? new Date(fx.start).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }) : ''}${r ? '' : ' · scorecard soon'}</span></h4>${body}</div>`;
+  }).join('');
+  return `<section class="sec glass"><h3>🏆 Contest results</h3><p>Every battle, challenge and LCL Battle, published when the match scorecard is on the website. Coins are paid automatically.</p>${blocks}</section>`;
+}
 
 // ---- admin: keep the voting list in step with the website schedule (runs when an admin signs in)
 async function syncFixtures(quiet) {
@@ -1234,6 +1309,14 @@ async function gamesClick(act, el, v) {
   if (act === 'gsave') { const m = el.dataset.m, d = G.draft[m]; busy(el, true); await api.savePrediction({ match_id: m, pick: d.pick, potm: d.potm || null, top_bat: d.top_bat || null, top_bowl: d.top_bowl || null }); delete G.draft[m]; toast('Your picks are saved', 'ok'); showTab(); return true; }
   if (act === 'claim') { await claimBonus(el); return true; }
   if (act === 'coins') { if (S.wallet && Date.parse(S.wallet.next_bonus_at) <= Date.now()) await claimBonus(el); else { S.tab = 'fantasy'; showTab(); } return true; }
+  if (act === 'ctneed') {
+    const miss = fxMissing(); toast('⚠️ Save your team first: ' + miss.map(x => x.replace(/<[^>]+>/g, '')).join(' → '), 'err');
+    const m = G.ms.find(x => x.match_id === FX.mid), R = fxRule(m);
+    const go = FX.players.length < R.size || (FX.subs || []).length < R.subs ? $('#fxm .fx-pool') : $('#fxm .xi')?.closest('section');
+    (go || $('#fxm .fbar'))?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (go) { go.classList.remove('flash'); void go.offsetWidth; go.classList.add('flash'); }
+    return true;
+  }
   if (act === 'fxpt') { FX.pt = +v; drawFX(); return true; }
   if (act === 'fxsubup') { FX.subs = [v, ...FX.subs.filter(x => x !== v)]; drawFX(); return true; }
   if (act === 'fxtostart') {
@@ -1429,8 +1512,11 @@ VIEWS.users = async () => {
   const us = S.cache.users = await api.users();
   const teams = await teamNames();
   const n = r => us.filter(u => u.role === r).length;
+  const cel = await celebrationsToday();
+  const celBox = cel.length ? `<section class="sec glass cel-adm"><h3>🎉 Today’s celebrations</h3>${cel.map(c => { const hits = us.filter(u => nameMatch(c.n, u.full_name));
+    return `<div class="cel-row"><span>${c.t === 'anniv' ? '💍 Anniversary' : '🎂 Birthday'} · <b>${esc(c.n)}</b></span>${hits.length ? hits.map(u => `<button class="btn sm gold" data-act="celgift" data-v="${esc(u.id)}">🎁 Gift ${esc(u.full_name.split(' ')[0])}</button>`).join('') : `<span class="faint small">No account found — search below</span>`}</div>`; }).join('')}<p class="faint small">🎁 Every fan who signs in today gets a random <b>2–7 gold coin</b> celebration gift automatically, with these wishes. You can also send an extra gift by hand.</p></section>` : '';
   return hero('Members', `${us.length} accounts · ${n('admin')} admin · ${n('team_owner')} team owners · ${us.filter(u => u.blocked).length} blocked`) +
-    `<section class="sec glass"><div class="search"><input class="inp" name="uq" placeholder="Search name, mobile or email…" value="${esc(S.cache.uq || '')}"><select class="inp" name="ur" style="flex:0 0 auto;width:auto"><option value="">All roles</option><option value="admin">Admins</option><option value="team_owner">Team owners</option><option value="user">Members</option><option value="blocked">Blocked</option></select></div>
+    celBox + `<section class="sec glass"><div class="search"><input class="inp" name="uq" placeholder="Search name, mobile or email…" value="${esc(S.cache.uq || '')}"><select class="inp" name="ur" style="flex:0 0 auto;width:auto"><option value="">All roles</option><option value="admin">Admins</option><option value="team_owner">Team owners</option><option value="user">Members</option><option value="blocked">Blocked</option></select></div>
     <datalist id="teamlist">${teams.map(t => `<option value="${esc(t)}">`).join('')}</datalist><div class="list" id="ulist"></div></section>`;
 };
 AFTER.users = () => { const r = $('[name=ur]'); if (r) r.value = S.cache.ur || ''; drawUsers(); };
@@ -1442,7 +1528,7 @@ function drawUsers() {
     <div class="main"><b>${esc(u.full_name)} ${u.blocked ? '<span class="chip blocked">Blocked</span>' : ''}${u.id === self ? ' <span class="faint small">(you)</span>' : ''}</b><span class="faint small">${esc(fmtMobile(u.mobile))} · ${esc(u.email || '—')}</span></div>
     <div class="acts">${u.id === self ? `<span class="chip ${u.role}">${esc(roleName(u.role))}</span>` : `<select class="inp" data-role aria-label="Role"><option value="user"${u.role === 'user' ? ' selected' : ''}>Member</option><option value="team_owner"${u.role === 'team_owner' ? ' selected' : ''}>Team owner</option><option value="admin"${u.role === 'admin' ? ' selected' : ''}>Admin</option></select>
       <input class="inp" data-team list="teamlist" placeholder="Team" value="${esc(u.team || '')}" style="width:120px;${u.role === 'team_owner' ? '' : 'display:none'}" aria-label="Team">
-      <button class="btn sm blue" data-act="urole">Save role</button><button class="btn sm${u.blocked ? '' : ' red'}" data-act="ublock">${u.blocked ? 'Unblock' : 'Block'}</button>`}<button class="btn sm" data-act="ureset">Reset password</button>${u.id === self ? '' : '<button class="btn sm red" data-act="udel">Delete</button>'}</div></div>`).join('') || '<p class="faint">No matching accounts.</p>';
+      <button class="btn sm blue" data-act="urole">Save role</button><button class="btn sm${u.blocked ? '' : ' red'}" data-act="ublock">${u.blocked ? 'Unblock' : 'Block'}</button>`}<button class="btn sm gold" data-act="ugift">🎁 Gift coins</button><button class="btn sm" data-act="ureset">Reset password</button>${u.id === self ? '' : '<button class="btn sm red" data-act="udel">Delete</button>'}</div></div>`).join('') || '<p class="faint">No matching accounts.</p>';
 }
 
 // ---- Admin: approvals
@@ -1616,6 +1702,26 @@ app.addEventListener('click', async e => {
       return r; // handled by modal hook below
     }
     // admin users
+    if (act === 'ugift' || act === 'celgift') {
+      const id = act === 'celgift' ? el.dataset.v : el.closest('.item').dataset.uid, u = S.cache.users.find(x => x.id === id), nm = (u.full_name || '').split(' ')[0];
+      const today = (await celebrationsToday()).find(c => nameMatch(c.n, u.full_name));
+      const kind0 = today ? (today.t === 'anniv' ? 'anniversary' : 'birthday') : 'birthday';
+      const msgOf = k => k === 'birthday' ? `Happy Birthday ${nm}! 🎂🎉 Wishing you a fantastic year ahead — big runs, sharp wickets and lots of happy moments. Here’s a little gift from the LCL family!`
+        : k === 'anniversary' ? `Happy Wedding Anniversary ${nm}! 💍❤️ Wishing you both love, laughter and the best partnership — just like a perfect batting pair. A small gift from the LCL family!`
+        : `A special gift for you, ${nm}, from the Legendary Cricket League! 🏏`;
+      const out = await modal(`<div class="gift-f"><h4>🎁 Gift gold coins to ${esc(u.full_name)}</h4>${today ? `<p class="ok-note">${today.t === 'anniv' ? '💍 Anniversary' : '🎂 Birthday'} today!</p>` : ''}
+        <label>Occasion<select class="inp" name="gk"><option value="birthday">🎂 Birthday</option><option value="anniversary">💍 Wedding anniversary</option><option value="gift">🎁 Other gift</option></select></label>
+        <label>Coins<div class="gift-n">${[1, 2, 3, 4, 5, 6, 7].map(n => `<label><input type="radio" name="gn" value="${n}" ${n === 5 ? 'checked' : ''}><span>${n}</span></label>`).join('')}</div></label>
+        <label>Wishes (shown to ${esc(nm)} with the coins)<textarea class="inp" name="gm" rows="4" maxlength="500"></textarea></label>
+        <div class="row" style="justify-content:flex-end;gap:8px"><button class="btn" data-v="">Cancel</button><button class="btn gold" data-v="send">Send gift</button></div></div>`,
+        { onOpen: box => { const k = $('[name=gk]', box), m = $('[name=gm]', box); k.value = kind0; m.value = msgOf(kind0); k.onchange = () => { m.value = msgOf(k.value); }; },
+          collect: box => ({ k: $('[name=gk]', box).value, n: +$('[name=gn]:checked', box).value, m: $('[name=gm]', box).value.trim() }) });
+      if (!out || out.v !== 'send') return;
+      busy(el, true);
+      try { await api.gift(id, out.n, out.k, out.m); toast(`🎁 ${out.n} gold coin${out.n === 1 ? '' : 's'} sent to ${nm} with your wishes`, 'ok'); }
+      catch (e) { toast(e.message, 'err'); } finally { busy(el, false); }
+      return;
+    }
     if (act === 'urole' || act === 'ublock' || act === 'ureset' || act === 'udel') {
       const item = el.closest('.item'), id = item.dataset.uid, u = S.cache.users.find(x => x.id === id);
       if (act === 'urole') {
