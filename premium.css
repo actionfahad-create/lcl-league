@@ -274,3 +274,10 @@ body{background:var(--bg)}
 .sw-p[disabled]{opacity:.4;cursor:not-allowed}
 .sw-p img,.sw-i{width:40px;height:40px;border-radius:50%;object-fit:cover;flex:none;display:grid;place-items:center;background:rgba(255,196,0,.2);font-weight:800;font-size:13px}
 .sw-p span:last-child{display:flex;flex-direction:column}.sw-p small{color:var(--muted,#9aa);font-size:12px}
+/* sticky bars: solid so content doesn't show through while scrolling */
+#fxm .fbar{background:rgba(8,15,38,.97)!important;-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);box-shadow:0 10px 24px rgba(0,0,0,.5);border:1px solid rgba(255,196,0,.25)}
+nav.tabs{background:rgba(6,14,36,.97);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+.ct-f .full{color:#4ade80;font-weight:700}
+.ct-ms{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;padding-top:10px;border-top:1px dashed rgba(255,255,255,.12)}
+.ct-m{font-size:12px;padding:4px 10px;border-radius:999px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12)}
+.ct-m.me{background:rgba(255,196,0,.18);border-color:rgba(255,196,0,.5);color:#ffd54a;font-weight:700}

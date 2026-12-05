@@ -1075,8 +1075,9 @@ async function settleGold() {
   return n;
 }
 const feeFor = m => m && Date.parse(m.starts_at) >= GOLD_FROM ? 1 : 0;
-const REASON = { contest: '⚔️ Gold contest entry', welcome: '🎁 Welcome coins', bonus: '⏰ Login bonus', challenge: '🤝 Challenge entry', refund: '↩️ Refund · nobody joined', win: '🏆 Challenge won' };
+const REASON = { contest: '⚔️ Contest entry', welcome: '🎁 Welcome coins', bonus: '⏰ Login bonus', challenge: '🤝 Challenge entry', refund: '↩️ Refund · not enough players', win: '🏆 Challenge won' };
 // ---- contests: 🪙 Gold (3/5/10 battles + private challenges; 1 coin from 6 Dec, winner 2) and 💎 Diamond (admin-hosted, later)
+const PRIZE = { 3: 2, 5: 3, 10: 5 }, MIN_PLAYERS = 3;
 const C_NAMES = { 3: '⚔️ 3-player battle', 5: '🔥 5-player battle', 10: '🏟️ 10-player league' };
 async function drawContests() {
   const el = $('#fxct'); if (!el || !FX) return;
@@ -1086,23 +1087,25 @@ async function drawContests() {
   const gold = !!w, coins = w ? w.coins : 0, dia = w ? w.diamonds || 0 : 0;
   const m = G.ms.find(x => x.match_id === mid) || {}, mfee = gold ? feeFor(m) : 0;
   const tag = f => f ? '🪙 1' : 'Free';
+  const memb = {}; mine.filter(r => r.match_id === mid).forEach(r => { (memb[r.contest_id] = memb[r.contest_id] || []).push(r); });
+  const who = id => (memb[id] || []).map(r => `<span class="ct-m${r.is_me ? ' me' : ''}">${esc(r.name)}${r.is_me ? ' (you)' : ''}</span>`).join('');
   const priv = {}; mine.filter(r => r.match_id === mid && r.is_private).forEach(r => { (priv[r.contest_id] = priv[r.contest_id] || { code: r.code, size: r.size, fee: r.fee || 0, members: r.members, names: [] }).names.push(r.name + (r.is_me ? ' (you)' : '')); });
-  const card = r => { const left = r.size - r.filled, f = gold ? +(r.fee ?? mfee) || 0 : 0;
-    return `<div class="ct goldc${r.joined ? ' on' : ''}"><div class="ct-h"><b>${C_NAMES[r.size]}</b><span>${r.size} spots · ${tag(f)}${gold ? ' · 🏆 2' : ''}</span></div>
+  const card = r => { const left = r.size - r.filled, f = gold ? +(r.fee ?? mfee) || 0 : 0, full = left <= 0;
+    return `<div class="ct goldc${r.joined ? ' on' : ''}"><div class="ct-h"><b>${C_NAMES[r.size]}</b><span>${r.size} spots · ${tag(f)}${gold ? ` · 🏆 ${PRIZE[r.size]} coins` : ''}</span></div>
       <div class="ct-bar"><i style="width:${r.size ? Math.round(r.filled / r.size * 100) : 0}%"></i></div>
-      <div class="ct-f"><span class="${left <= 1 && r.filled ? 'hot' : ''}">${r.joined ? `Joined · ${r.filled}/${r.size} in your contest` : r.filled ? `${left} spot${left === 1 ? '' : 's'} left` : 'Be the first to join'}</span>
-      ${r.joined ? '<span class="ct-ok">✓ In</span>' : `<button type="button" class="btn sm gold" data-act="ctjoin" data-v="${r.size}" ${saved && coins >= f ? '' : 'disabled'}>Join · ${tag(f)}</button>`}</div></div>`; };
+      <div class="ct-f"><span class="${full ? 'full' : left <= 1 && r.filled ? 'hot' : ''}">${r.joined ? (full ? `Full · ${r.filled}/${r.size} ✓` : `Joined · ${r.filled}/${r.size} · needs ${Math.max(0, MIN_PLAYERS - r.filled) || 'no'} more to play`.replace('needs no more to play', 'on')) : r.filled ? `${left} spot${left === 1 ? '' : 's'} left` : 'Be the first to join'}</span>
+      ${r.joined ? '<span class="ct-ok">✓ In</span>' : `<button type="button" class="btn sm gold" data-act="ctjoin" data-v="${r.size}" ${saved && coins >= f ? '' : 'disabled'}>Join · ${tag(f)}</button>`}</div>${r.joined && memb[r.contest_id] ? `<div class="ct-ms">${who(r.contest_id)}</div>` : ''}</div>`; };
   el.innerHTML = `<section class="sec glass ctw">
     ${gold ? `<div class="wal"><div class="wal-c">🪙 <b data-coins>${coins}</b><small>gold</small><span class="wal-d">💎 <b data-dia>${dia}</b><small>diamonds</small></span></div><div class="wal-t"><b>Next free gold coin in ${untilTxt(w.next_bonus_at)}</b><span>1 free coin every 10 hours when you open your account</span></div>
       ${lg.length ? `<details class="wal-h"><summary>History</summary><div class="list">${lg.slice(0, 12).map(r => `<div class="kvl"><span>${REASON[r.reason] || esc(r.reason)}${r.code ? ` <span class="faint small">${esc(r.code)}</span>` : ''}</span><span class="${r.delta > 0 ? 'up' : 'dn'}">${r.delta > 0 ? '+' : ''}${r.delta}</span></div>`).join('')}</div></details>` : ''}</div>` : ''}
-    <h3 class="tier gld">🪙 Gold contests <span>${gold ? (mfee ? '1 coin entry · winner gets 2' : 'free for this match · winner gets 2') : 'for fun'}</span></h3>
-    <p>${saved ? `Join as many as you like — your same team plays in all of them.${gold && !mfee ? ' <b>Free today</b> — from 6 Dec each entry costs 1 gold coin.' : ''}` : '<b>Save your team first</b>, then join contests.'}</p>
+    <h3 class="tier gld">🪙 Gold contests <span>${gold ? (mfee ? '1 coin entry' : 'free for this match') : 'for fun'}</span></h3>
+    <p>${saved ? `Join as many as you like — your same team plays in all of them.${gold ? ` Prizes: 3-player <b>2 coins</b> · 5-player <b>3 coins</b> · 10-player <b>5 coins</b>. Each contest needs at least ${MIN_PLAYERS} players — with fewer, no prize and your coin comes back.` : ''}${gold && !mfee ? ' <b>Free today</b> — from 6 Dec each entry costs 1 gold coin.' : ''}` : '<b>Save your team first</b>, then join contests.'}</p>
     <div class="ct on all"><div class="ct-h"><b>🌍 Overall leaderboard</b><span>Everyone · free</span></div><div class="ct-f"><span>Every saved team is in automatically</span><span class="ct-ok">✓ In</span></div></div>
     <div class="ct-g">${st.map(card).join('')}</div>
-    <h3 style="margin-top:18px">🤝 Challenge your friends</h3><p>Make a private contest and send the code. Only people with the code can join.${gold && mfee ? ' If nobody joins, you get your coin back.' : ''}</p>
-    ${Object.values(priv).map(c => `<div class="ct on goldc"><div class="ct-h"><b>Code ${esc(c.code)}</b><span>${c.members}/${c.size} joined${gold ? ' · 🏆 2 coins' : ''}</span></div><div class="ct-f"><span class="small">${esc(c.names.join(', '))}</span>
-      <a class="btn sm" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`⚔️ I challenge you in LCL fantasy! ${tcode(m.team_a)} v ${tcode(m.team_b)}\nJoin my ${c.size}-player challenge with code *${c.code}*${c.fee ? ' (1 gold coin, winner gets 2 🪙)' : gold ? ' (free today, winner gets 2 🪙)' : ''} before the match starts 🔥\nNew here? You get 10 free gold coins when you sign up.\n\n👉 ${location.origin}/account#join=${c.code}`)}">📲 Send code</a></div></div>`).join('')}
-    <div class="ct-new">${[2, 3, 5, 10].map(n => `<button type="button" class="btn sm${gold ? ' gold' : ''}" data-act="ctnew" data-v="${n}" ${saved && coins >= mfee ? '' : 'disabled'}>+ ${n}-player challenge${gold ? ' · ' + tag(mfee) : ''}</button>`).join('')}</div>
+    <h3 style="margin-top:18px">🤝 Challenge your friends</h3><p>Make a private contest and send the code. Only people with the code can join. Same prizes, and at least ${MIN_PLAYERS} players needed${gold && mfee ? ' — otherwise your coin comes back' : ''}.</p>
+    ${Object.values(priv).map(c => `<div class="ct on goldc"><div class="ct-h"><b>Code ${esc(c.code)}</b><span>${c.members}/${c.size} joined${gold && PRIZE[c.size] ? ` · 🏆 ${PRIZE[c.size]} coins` : ''}</span></div><div class="ct-f"><span class="small">${c.members < MIN_PLAYERS ? `Needs ${MIN_PLAYERS - c.members} more to play` : 'Ready to play ✓'}</span>
+      <a class="btn sm" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`⚔️ I challenge you in LCL fantasy! ${tcode(m.team_a)} v ${tcode(m.team_b)}\nJoin my ${c.size}-player challenge with code *${c.code}*${c.fee ? ` (1 gold coin, winner gets ${PRIZE[c.size] || 2} 🪙)` : gold ? ` (free today, winner gets ${PRIZE[c.size] || 2} 🪙)` : ''} before the match starts 🔥\nNew here? You get 10 free gold coins when you sign up.\n\n👉 ${location.origin}/account#join=${c.code}`)}">📲 Send code</a></div><div class="ct-ms">${c.names.map(n => `<span class="ct-m${/\(you\)$/.test(n) ? ' me' : ''}">${esc(n)}</span>`).join('')}</div></div>`).join('')}
+    <div class="ct-new">${[3, 5, 10].map(n => `<button type="button" class="btn sm${gold ? ' gold' : ''}" data-act="ctnew" data-v="${n}" ${saved && coins >= mfee ? '' : 'disabled'}>+ ${n}-player challenge${gold ? ` · ${tag(mfee)} · 🏆 ${PRIZE[n]}` : ''}</button>`).join('')}</div>
     ${gold && saved && coins < mfee ? `<p class="faint small" style="margin-top:8px">No gold coins left. Your next free coin comes in ${untilTxt(w.next_bonus_at)}.</p>` : ''}
     <div class="search" style="margin-top:12px"><input class="inp" name="ctcode" maxlength="8" placeholder="Have a code? e.g. 7KD3QX" style="text-transform:uppercase"><button type="button" class="btn blue" data-act="ctcode">Join</button></div>
     ${gold ? `<h3 class="tier dia" style="margin-top:20px">💎 Diamond contests <span>coming soon</span></h3><div class="ct dia-soon"><div class="ct-h"><b>Private contests hosted by the LCL admin</b><span>💎 ${dia}</span></div><div class="ct-f"><span class="small">Diamond contests will open later. Everyone starts with 0 diamonds.</span></div></div>
@@ -1123,7 +1126,8 @@ function contestResults(m) {
   const groups = {}; mine.forEach(r => { (groups[r.contest_id] = groups[r.contest_id] || { size: r.size, code: r.code, fee: r.fee || 0, settled: r.settled, members: r.members, rows: [] }).rows.push(r); });
   return `<div class="ctr">${Object.values(groups).map(g => { const rows = g.rows.map(r => ({ ...r, pts: res && byWho[r.who] ? fantasyPoints(byWho[r.who], res).total : null })).sort((a, b) => (b.pts ?? -1) - (a.pts ?? -1));
     const me = rows.findIndex(r => r.is_me), top = res && rows.length ? rows[0].pts : null, won = res && rows[me] && rows[me].pts === top;
-    const pay = !S.wallet ? '' : g.members < 2 ? (g.settled && g.fee ? '<div class="ct-pay">↩️ Nobody joined · your coin was refunded</div>' : '') : !res ? '<div class="ct-pay">🪙 Winner gets 2 gold coins</div>' : won ? `<div class="ct-pay win">🏆 You won 2 gold coins${g.settled ? '' : ' · paid shortly'}</div>` : '<div class="ct-pay">Better luck next match 🍀</div>';
+    const pz = PRIZE[g.size] || 0;
+    const pay = !S.wallet ? '' : g.members < MIN_PLAYERS ? `<div class="ct-pay">↩️ Fewer than ${MIN_PLAYERS} players · no prize${g.fee ? ' · your coin is refunded' : ''}</div>` : !pz ? '' : !res ? `<div class="ct-pay">🪙 Winner gets ${pz} gold coins</div>` : won ? `<div class="ct-pay win">🏆 You won ${pz} gold coins${g.settled ? '' : ' · paid shortly'}</div>` : '<div class="ct-pay">Better luck next match 🍀</div>';
     return `<div class="ct on${g.fee ? ' goldc' : ''}"><div class="ct-h"><b>${g.code ? '🤝 Challenge ' + esc(g.code) : '🪙 ' + C_NAMES[g.size]}</b><span>${res ? `You: #${me + 1} of ${rows.length}` : 'Points after the scorecard'}</span></div>${pay}
       <div class="list">${rows.map((r, i) => `<div class="kvl"><span>${res ? `${i + 1}. ` : ''}${esc(r.name)}${r.is_me ? ' <span class="chip">You</span>' : ''}</span><span>${r.pts == null ? '—' : r.pts}</span></div>`).join('')}</div></div>`; }).join('')}</div>`;
 }
