@@ -160,6 +160,12 @@ function friendly(m = '') {
 async function liveApi() {
   const { createClient } = await import(SB_ESM);
   const sb = createClient(CFG.url, CFG.anonKey, { auth: { storage: RStore, persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'implicit' } });
+  // call a contest function with the chosen team; falls back to the old version (team 1) until the multi-team update is installed
+  async function rpcT(fn, args, t) {
+    const r = await sb.rpc(fn, { ...args, p_team: t });
+    if (r.error && t === 1 && /PGRST202|Could not find the function|p_team/i.test((r.error.code || '') + ' ' + (r.error.message || ''))) return sb.rpc(fn, args);
+    return r;
+  }
   const here = location.origin + location.pathname;
   const ok = ({ data, error }) => { if (error) throw new Error(friendly(error.message)); return data; };
   const uid = async () => (await sb.auth.getSession()).data.session?.user?.id;
@@ -234,13 +240,21 @@ async function liveApi() {
     async myPredictions() { return ok(await sb.from('predictions').select('match_id,pick,potm,top_bat,top_bowl').eq('user_id', await uid())); },
     async savePrediction(r) { ok(await sb.from('predictions').upsert({ ...r, user_id: await uid(), updated_at: stamp() })); },
     async myFantasyMatches() { return ok(await sb.from('fantasy_match_teams').select('*').eq('user_id', await uid())); },
-    async saveFantasyMatch(r) { ok(await sb.from('fantasy_match_teams').upsert({ ...r, user_id: await uid(), updated_at: stamp() })); },
+    async saveFantasyMatch(r) {
+      const row = { ...r, team_no: r.team_no || 1, user_id: await uid(), updated_at: stamp() };
+      const res = await sb.from('fantasy_match_teams').upsert(row, { onConflict: 'user_id,match_id,team_no' });
+      if (res.error && /team_no|no unique or exclusion constraint/i.test(res.error.message || '') && row.team_no === 1) { delete row.team_no; return ok(await sb.from('fantasy_match_teams').upsert(row)); } // before the multi-team update is installed
+      ok(res);
+    },
+    async deleteTeam(m, t) { ok(await sb.rpc('delete_team', { p_match: m, p_team: t })); },
+    async switchTeam(c, t) { ok(await sb.rpc('switch_contest_team', { p_contest: c, p_team: t })); },
+    async pickStats(m) { return ok(await sb.rpc('pick_stats', { p_match: m })) || []; },
     async gamesPredictions() { return ok(await sb.rpc('games_predictions')) || []; },
     async gamesFantasy() { return ok(await sb.rpc('games_fantasy')) || []; },
     async contestStatus(m) { return ok(await sb.rpc('contest_status', { p_match: m })) || []; },
-    async joinContest(m, size) { return ok(await sb.rpc('join_contest', { p_match: m, p_size: size })); },
-    async createChallenge(m, size) { return ok(await sb.rpc('create_challenge', { p_match: m, p_size: size })); },
-    async joinChallenge(code) { return ok(await sb.rpc('join_challenge', { p_code: code })); },
+    async joinContest(m, size, t = 1) { return ok(await rpcT('join_contest', { p_match: m, p_size: size }, t)); },
+    async createChallenge(m, size, t = 1) { return ok(await rpcT('create_challenge', { p_match: m, p_size: size }, t)); },
+    async joinChallenge(code, t = 1) { return ok(await rpcT('join_challenge', { p_code: code }, t)); },
     async challengeInfo(code) { return (ok(await sb.rpc('challenge_info', { p_code: code })) || [])[0] || null; },
     async myContests() { return ok(await sb.rpc('my_contests')) || []; },
     async wallet() { return (ok(await sb.rpc('my_wallet')) || [])[0] || null; },
@@ -379,10 +393,13 @@ function demoApi() {
     async myPredictions() { return gp.filter(r => r.user_id === me().id).map(r => ({ ...r })); },
     async savePrediction(r) { await wait(); const m = matches.find(x => x.match_id === r.match_id); need(m && m.open && Date.now() < Date.parse(m.starts_at) && [m.team_a, m.team_b].includes(r.pick)); const i = gp.findIndex(x => x.user_id === me().id && x.match_id === r.match_id); const row = { ...r, user_id: me().id }; i >= 0 ? gp[i] = row : gp.push(row); },
     async myFantasyMatches() { return gf.filter(r => r.user_id === me().id).map(r => ({ ...r })); },
-    async saveFantasyMatch(r) { await wait(); const m = matches.find(x => x.match_id === r.match_id); need(m && Date.now() < Date.parse(m.starts_at) && new Set(r.players).size === 6 && r.players.includes(r.captain) && r.players.includes(r.vice) && r.captain !== r.vice); const i = gf.findIndex(x => x.user_id === me().id && x.match_id === r.match_id); const row = { ...r, user_id: me().id }; i >= 0 ? gf[i] = row : gf.push(row); },
+    async saveFantasyMatch(r) { await wait(); const m = matches.find(x => x.match_id === r.match_id); need(m && Date.now() < Date.parse(m.starts_at) && new Set(r.players).size >= 6 && r.players.includes(r.captain) && r.players.includes(r.vice) && r.captain !== r.vice); const t = r.team_no || 1; const i = gf.findIndex(x => x.user_id === me().id && x.match_id === r.match_id && (x.team_no || 1) === t); const row = { ...r, team_no: t, user_id: me().id }; i >= 0 ? gf[i] = row : gf.push(row); },
+    async deleteTeam(mid, t) { if (ct.some(c => c.match_id === mid && c.size !== 100 && (c.teams || {})[me().id] === t && c.users.includes(me().id))) throw new Error(`Team ${t} is playing in a contest. Switch that contest to another team or leave it first.`); const i = gf.findIndex(x => x.user_id === me().id && x.match_id === mid && (x.team_no || 1) === t); if (i >= 0) gf.splice(i, 1); },
+    async switchTeam(cid, t) { const c = ct.find(x => x.id === +cid); c.teams = c.teams || {}; c.teams[me().id] = t; },
+    async pickStats(mid) { const rows = gf.filter(r => r.match_id === mid), out = {}; rows.forEach(r => [...r.players, ...(r.subs || [])].forEach(p => { const o = out[p] = out[p] || { player: p, sel: 0, cap: 0, vc: 0 }; o.sel++; if (p === r.captain) o.cap++; if (p === r.vice) o.vc++; })); return Object.values(out).map(o => ({ ...o, teams: rows.length })); },
     async gamesPredictions() { return gp.filter(r => { const m = matches.find(x => x.match_id === r.match_id); return m && Date.now() >= Date.parse(m.starts_at); }).map(r => ({ ...r, who: r.user_id, name: (users.find(u => u.id === r.user_id)?.full_name || 'Member').split(' ')[0], is_me: r.user_id === me().id })); },
     async contestStatus(mid) { return [3, 5, 10].map(size => { const pub = ct.filter(c => c.match_id === mid && c.size === size && !c.code), oi = pub.findIndex(c => c.users.length < size), open = pub[oi]; return { size, mine: pub.filter(c => c.users.includes(me().id)).length, contests: pub.length, open_id: open ? open.id : null, open_filled: open ? open.users.length : 0, fee: open ? open.fee || 0 : feeFor(matches.find(x => x.match_id === mid)), in_open: !!open && open.users.includes(me().id), open_no: open ? oi + 1 : null }; }); },
-    async joinContest(mid, size) { await wait(); need(gf.some(r => r.user_id === me().id && r.match_id === mid)); const pub = ct.filter(x => x.match_id === mid && x.size === size && !x.code); if (pub.filter(x => x.users.includes(me().id)).length >= 4) throw new Error(`You can join up to 4 ${size}-player contests per match.`); let c = pub.find(x => x.users.length < size); if (c && c.users.includes(me().id)) throw new Error(`You are in ${size}-player contest #${pub.indexOf(c) + 1} already. The next one opens when it is full.`); const fe = feeFor(matches.find(x => x.match_id === mid)); if (!c) { if (pub.length >= 10) throw new Error(`All 10 ${size}-player contests for this match are full.`); c = { id: ct.length + 1, match_id: mid, size, code: null, fee: fe, users: ['u-owner', 'u-x'].slice(0, size - 1 > 1 ? 1 : 0) }; ct.push(c); } if (c.fee) coin(me().id, -c.fee, 'contest'); c.users.push(me().id); let L = ct.find(x => x.match_id === mid && x.size === 100); if (!L) { L = { id: ct.length + 1, match_id: mid, size: 100, code: null, fee: 0, users: [] }; ct.push(L); } if (!L.users.includes(me().id)) L.users.push(me().id); return c.id; },
+    async joinContest(mid, size, tm = 1) { await wait(); need(gf.some(r => r.user_id === me().id && r.match_id === mid)); const pub = ct.filter(x => x.match_id === mid && x.size === size && !x.code); if (pub.filter(x => x.users.includes(me().id)).length >= 4) throw new Error(`You can join up to 4 ${size}-player contests per match.`); let c = pub.find(x => x.users.length < size); if (c && c.users.includes(me().id)) throw new Error(`You are in ${size}-player contest #${pub.indexOf(c) + 1} already. The next one opens when it is full.`); const fe = feeFor(matches.find(x => x.match_id === mid)); if (!c) { if (pub.length >= 10) throw new Error(`All 10 ${size}-player contests for this match are full.`); c = { id: ct.length + 1, match_id: mid, size, code: null, fee: fe, users: ['u-owner', 'u-x'].slice(0, size - 1 > 1 ? 1 : 0) }; ct.push(c); } if (c.fee) coin(me().id, -c.fee, 'contest'); c.users.push(me().id); (c.teams = c.teams || {})[me().id] = tm; let L = ct.find(x => x.match_id === mid && x.size === 100); if (!L) { L = { id: ct.length + 1, match_id: mid, size: 100, code: null, fee: 0, users: [] }; ct.push(L); } if (!L.users.includes(me().id)) L.users.push(me().id); return c.id; },
     async createChallenge(mid, size) { await wait(); need(gf.some(r => r.user_id === me().id && r.match_id === mid)); const code = Math.random().toString(36).slice(2, 8).toUpperCase(); const fe = feeFor(matches.find(x => x.match_id === mid)); if (fe) coin(me().id, -fe, 'challenge'); ct.push({ id: ct.length + 1, match_id: mid, size, code, fee: fe, users: [me().id], by: me().id }); return code; },
     async wallet() { const w = wal[me().id]; let welcome = false, bonus = 0; if (!w) { wal[me().id] = { coins: 0, at: Date.now() }; coin(me().id, 10, 'welcome'); welcome = true; } const x = wal[me().id]; return { coins: x.coins, diamonds: 0, next_bonus_at: new Date(x.at + 36e6).toISOString(), welcome, bonus }; },
     async contestBoard() { return []; },
@@ -398,7 +415,7 @@ function demoApi() {
     async settle() { return 0; },
     async joinChallenge(code) { await wait(); const c = ct.find(x => x.code === code.toUpperCase()); if (!c) throw new Error('That challenge code was not found.'); if (!gf.some(r => r.user_id === me().id && r.match_id === c.match_id)) throw new Error('Save your team for this match first. Challenges close when the match starts.'); if (!c.users.includes(me().id)) { if (c.users.length >= c.size) throw new Error('This challenge is already full.'); if (c.fee) coin(me().id, -c.fee, 'challenge'); c.users.push(me().id); } return c.match_id; },
     async challengeInfo(code) { const c = ct.find(x => x.code === code.toUpperCase()); return c ? { match_id: c.match_id, size: c.size, fee: c.fee || 0, filled: c.users.length, creator: (users.find(u => u.id === c.by)?.full_name || 'Member').split(' ')[0] } : null; },
-    async myContests() { return ct.filter(c => c.users.includes(me().id)).flatMap(c => c.users.map(u => ({ contest_id: c.id, match_id: c.match_id, size: c.size, code: c.code, is_private: !!c.code, fee: c.fee || 0, settled: false, no: ct.filter(x => x.match_id === c.match_id && x.size === c.size && !!x.code === !!c.code && x.id <= c.id).length, who: u, name: (users.find(x => x.id === u)?.full_name || 'Member').split(' ')[0], is_me: u === me().id, members: c.users.length }))); },
+    async myContests() { return ct.filter(c => c.users.includes(me().id)).flatMap(c => c.users.map(u => ({ contest_id: c.id, match_id: c.match_id, size: c.size, code: c.code, is_private: !!c.code, fee: c.fee || 0, settled: false, no: ct.filter(x => x.match_id === c.match_id && x.size === c.size && !!x.code === !!c.code && x.id <= c.id).length, team_no: (c.teams || {})[u] || 1, who: u, name: (users.find(x => x.id === u)?.full_name || 'Member').split(' ')[0], is_me: u === me().id, members: c.users.length }))); },
     async gamesFantasy() { return gf.filter(r => { const m = matches.find(x => x.match_id === r.match_id); return m && Date.now() >= Date.parse(m.starts_at); }).map(r => ({ ...r, who: r.user_id, name: (users.find(u => u.id === r.user_id)?.full_name || 'Member').split(' ')[0], is_me: r.user_id === me().id })); },
     async siteData() { const r = await fetch('data/league.json').catch(() => null); if (!r || !r.ok) throw new Error('The site data file isn’t available in this preview — this works on the live site.'); return r.json(); }
   };
@@ -935,9 +952,14 @@ async function gamesState(withBoards) {
   const s9 = ms.filter(m => (fxById[m.match_id] || ix.result[m.match_id]) && realMatch(m));
   const T = {}; tl.forEach(r => { (T[r.match_id] = T[r.match_id] || {})[r.pick] = +r.votes; });
   const ctRows = withBoards ? await api.myContests().catch(() => []) : [];
-  G = { ct: ctRows, fixF, feed, ix, ms: s9, fxById, P: Object.fromEntries(mineP.map(r => [r.match_id, r])), FM: Object.fromEntries(mineF.map(r => [r.match_id, r])), T, gp, gf, draft: G?.draft || {} };
+  G = { ct: ctRows, fixF, feed, ix, ms: s9, fxById, P: Object.fromEntries(mineP.map(r => [r.match_id, r])), FM: {}, FMS: {}, T, gp, gf, draft: G?.draft || {} };
+  mineF.sort((a, b) => (a.team_no || 1) - (b.team_no || 1)).forEach(r => { r.team_no = r.team_no || 1; (G.FMS[r.match_id] = G.FMS[r.match_id] || []).push(r); if (!G.FM[r.match_id]) G.FM[r.match_id] = r; });
+  G.gf.forEach(r => { r.team_no = r.team_no || 1; });
   return G;
 }
+// my best-scoring team of a match (for season points), or null
+function myBest(mid) { const r = G.ix.result[mid], ts = G.FMS[mid] || []; if (!r || !ts.length) return null; return ts.map(t => ({ t, p: fantasyPoints(t, r) })).sort((a, b) => b.p.total - a.p.total)[0]; }
+const tTag = n => n > 1 ? ` <span class="tno">T${n}</span>` : '';
 // from 6 Dec 2026 (IST) teams, picks and contests lock 30 minutes before the scheduled start; earlier matches lock at the start
 const GOLD_FROM = Date.parse('2026-12-06T00:00:00+05:30'), LOCK_EARLY = 30 * 60e3;
 const lockAt = m => { const t = Date.parse(m.starts_at); return t >= GOLD_FROM ? t - LOCK_EARLY : t; };
@@ -953,7 +975,8 @@ function seasonTotals() {
   const pred = {}, fan = {};
   const bump = (o, r, pts) => { const x = o[r.who] = o[r.who] || { name: r.name, me: r.is_me, pts: 0, n: 0, best: 0 }; x.pts += pts; x.n++; x.best = Math.max(x.best, pts); };
   G.gp.forEach(r => { const res = G.ix.result[r.match_id]; if (res) bump(pred, r, predPoints(r, res).total); });
-  G.gf.forEach(r => { const res = G.ix.result[r.match_id]; if (res) bump(fan, r, fantasyPoints(r, res).total); });
+  const bestF = {}; G.gf.forEach(r => { const res = G.ix.result[r.match_id]; if (!res) return; const k = r.who + '|' + r.match_id, p = fantasyPoints(r, res).total; if (!bestF[k] || p > bestF[k].p) bestF[k] = { r, p }; });
+  Object.values(bestF).forEach(({ r, p }) => bump(fan, r, p));
   const rank = o => Object.values(o).sort((a, b) => b.pts - a.pts || b.best - a.best);
   return { pred: rank(pred), fan: rank(fan) };
 }
@@ -1025,7 +1048,7 @@ const istDay = t => { const f = d => new Date(d).toLocaleDateString('en-CA', { t
 function fxCard(m) {
   const sv = G.FM[m.match_id], fx = G.fxById[m.match_id], t = lockAt(m), st = Date.parse(m.starts_at);
   return `<button type="button" class="fxc" data-act="fxopen" data-v="${esc(m.match_id)}" aria-label="${esc(tcode(m.team_a))} v ${esc(tcode(m.team_b))}: ${sv ? 'edit your team' : 'create your team'}">
-    <div class="fxc-h"><span>LCL ${esc(G.feed.season)} · ${esc(fx ? fx.title : m.title || 'Match')}</span>${sv ? '<span class="fxc-ok">✓ Team saved</span>' : ''}</div>
+    <div class="fxc-h"><span>LCL ${esc(G.feed.season)} · ${esc(fx ? fx.title : m.title || 'Match')}</span>${sv ? `<span class="fxc-ok">✓ ${(G.FMS[m.match_id] || []).length > 1 ? (G.FMS[m.match_id] || []).length + ' teams' : 'Team'} saved</span>` : ''}</div>
     <div class="fxc-b"><div class="fxc-t">${tBadge(m.team_a)}<b>${esc(tcode(m.team_a))}</b></div>
       <div class="fxc-m"><span class="fxc-cd" data-lock="${t}">${shortLeft(t - Date.now())}</span><small>${new Date(st).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}${t < st ? ' start' : ''}</small></div>
       <div class="fxc-t r"><b>${esc(tcode(m.team_b))}</b>${tBadge(m.team_b)}</div></div>
@@ -1038,9 +1061,10 @@ VIEWS.fantasy = async () => {
   const past = G.ms.filter(m => !isOpen(m) && G.FM[m.match_id]).sort((a, b) => b.starts_at.localeCompare(a.starts_at));
   const want = S.cache.fxMid, mid = want && open.some(m => m.match_id === want) ? want : open[0]?.match_id;
   const building = S.cache.fxView === 'build' && !!mid;
-  const saved = mid ? G.FM[mid] : null;
-  FX = mid ? { mid, players: [...(saved?.players || [])], subs: [...(saved?.subs || [])], c: saved?.captain || '', vc: saved?.vice || '', saved } : null;
-  let tot = 0; past.forEach(m => { const p = fantasyPoints(G.FM[m.match_id], G.ix.result[m.match_id]); if (p) tot += p.total; });
+  const TS = S.cache.fxTeam = S.cache.fxTeam || {}, tno = mid ? (TS[mid] || (G.FMS[mid] || [])[0]?.team_no || 1) : 1;
+  const saved = mid ? (G.FMS[mid] || []).find(t => t.team_no === tno) || null : null;
+  FX = mid ? { mid, team: tno, players: [...(saved?.players || [])], subs: [...(saved?.subs || [])], c: saved?.captain || '', vc: saved?.vice || '', saved } : null;
+  let tot = 0; past.forEach(m => { const b = myBest(m.match_id); if (b) tot += b.p.total; });
   tot = Math.round(tot * 10) / 10;
   const fan = seasonTotals().fan, ri = fan.findIndex(r => r.me);
   const prev = +(ls.get('lcl.fxpts') || 0); ls.set('lcl.fxpts', String(tot));
@@ -1059,11 +1083,11 @@ VIEWS.fantasy = async () => {
   return fxhL + tabs + (nx ? `<div class="fxt" role="status"><span class="fxt-k">⏰ Next lock</span><b>${esc(tcode(nx.team_a))} v ${esc(tcode(nx.team_b))}</b><span class="fxt-cd" data-lockhms="${lockAt(nx)}">${hhmmss(lockAt(nx) - Date.now()).map((v, i) => `<i><b>${v}</b><small>${['Hrs', 'Min', 'Sec'][i]}</small></i>`).join('<em>:</em>')}</span></div>` : '') +
     (open.length ? `<h3 class="gh">Upcoming matches</h3><div class="fxc-list">${open.map(fxCard).join('')}</div>` : `<div class="sec glass empty"><b>No match open for fantasy right now</b>The next S09 fixtures open here automatically from the website schedule.</div>`) +
     `<details class="sec glass fxr"><summary>How points work</summary><p class="small muted" style="margin:8px 0 0">${rulesHtml('fantasy')}</p></details>` +
-    (past.length ? `<h3 class="gh">Your past teams</h3><div class="grid">${past.map(fxPast).join('')}</div>` : '');
+    (past.length ? `<h3 class="gh">Your past teams</h3><div class="grid">${past.map(m => (G.FMS[m.match_id] || [G.FM[m.match_id]]).map((t, i) => fxPast(m, t, i === 0)).join('')).join('')}</div>` : '');
   return fxh + `<section class="sec glass"><p class="small muted" style="margin:0">${rulesHtml('fantasy')}</p></section>` +
     (open.length ? `<section class="sec glass"><label class="fld" style="max-width:520px;margin:0"><span>Match</span><select data-fxm>${open.map(m => `<option value="${esc(m.match_id)}" ${m.match_id === mid ? 'selected' : ''}>${esc(tcode(m.team_a))} v ${esc(tcode(m.team_b))} · ${fmtDT(m.starts_at)}${G.FM[m.match_id] ? ' · team saved ✓' : ''}</option>`).join('')}</select></label></section><div id="fxm"></div>`
       : `<div class="sec glass empty"><b>No match open for fantasy right now</b>The next S09 fixtures open here automatically from the website schedule.</div>`) +
-    (past.length ? `<h3 class="gh">Your past teams</h3><div class="grid">${past.map(fxPast).join('')}</div>` : '');
+    (past.length ? `<h3 class="gh">Your past teams</h3><div class="grid">${past.map(m => (G.FMS[m.match_id] || [G.FM[m.match_id]]).map((t, i) => fxPast(m, t, i === 0)).join('')).join('')}</div>` : '');
 };
 AFTER.fantasy = () => {
   try { let h = 0; ['header.top', 'nav.tabs'].forEach(q => { const e = $(q); if (e && /sticky|fixed/.test(getComputedStyle(e).position)) h = Math.max(h, e.getBoundingClientRect().bottom); }); document.documentElement.style.setProperty('--stick', Math.round(h) + 'px'); } catch (_) { }
@@ -1091,7 +1115,14 @@ function drawFX() {
   if (hr) hr.textContent = String(R.total - all.length); if (hm) hm.textContent = `${tcode(m.team_a)} v ${tcode(m.team_b)}`;
   const recent = id => { const p = G.ix.player[id]; let last = null; G.feed.results.forEach(r => { if (r.points[id] != null && (r.a === p.team || r.b === p.team)) last = r.points[id]; }); return last; };
   const pt = FX.pt != null ? FX.pt : 0, building = all.length < R.total;
-  const BAR = `<div class="fbar glass"><span class="count">${all.length}<small>/${R.total}</small></span><span class="muted small">${hint ? `<b style="color:var(--gold)">${hint}</b>` : `C: ${esc(pname(FX.c))} · VC: ${esc(pname(FX.vc))}${R.subs ? ` · Subs: ${FX.subs.map(pname).map(esc).join(', ')}` : ''}`}</span><span class="sp"></span>
+  // selection % (all fans' teams for this match; numbers only)
+  const PS = PSTATS[FX.mid]; if (PS === undefined || PS === null) { PSTATS[FX.mid] = false; api.pickStats(FX.mid).then(rows => { const o = { n: 0 }; rows.forEach(r => { o[r.player] = r; o.n = r.teams; }); PSTATS[FX.mid] = o; if (FX && FX.mid === m.match_id && $('#fxm')) drawFX(); }).catch(() => { PSTATS[FX.mid] = { n: 0 }; }); }
+  const pct = (id, k) => { const o = PSTATS[FX.mid]; if (!o || !o.n || !o[id]) return 0; return Math.round(o[id][k] / o.n * 100); };
+  const selLine = id => { const o = PSTATS[FX.mid]; if (!o || !o.n) return ''; return `<span class="pl-sel">Sel <b>${pct(id, 'sel')}%</b> · C ${pct(id, 'cap')}% · VC ${pct(id, 'vc')}%</span>`; };
+  // my teams for this match (up to 4)
+  const mineT = G.FMS[FX.mid] || [], nos = mineT.map(t => t.team_no), canNew = nos.length < 4 && (!FX.saved || nos.includes(FX.team));
+  const TEAMS = `<div class="fx-teams"><span class="fx-tl">My teams</span>${[...new Set([...nos, ...(FX.saved ? [] : [FX.team])])].sort().map(n => `<button type="button" class="${n === FX.team ? 'on' : ''}" data-act="fxteam" data-v="${n}">Team ${n}${nos.includes(n) ? '' : ' · new'}</button>`).join('')}${canNew ? `<button type="button" class="add" data-act="fxteam" data-v="new">+ New team</button>` : ''}${FX.saved && mineT.length > 1 ? `<button type="button" class="del" data-act="fxdelteam" data-v="${FX.team}">🗑 Delete Team ${FX.team}</button>` : ''}<span class="faint small">Up to 4 teams per match. Each contest plays one of your teams.</span></div>`;
+  const BAR = TEAMS + `<div class="fbar glass"><span class="count">${all.length}<small>/${R.total}</small></span><span class="muted small">${hint ? `<b style="color:var(--gold)">${hint}</b>` : `C: ${esc(pname(FX.c))} · VC: ${esc(pname(FX.vc))}${R.subs ? ` · Subs: ${FX.subs.map(pname).map(esc).join(', ')}` : ''}`}</span><span class="sp"></span>
       <span class="live small">● locks in ${left(lockAt(m) - Date.now())}</span><button class="btn gold${ready ? '' : ' wait'}" data-act="fxsave" data-ready="${ready ? 1 : 0}" ${!ready || dirty ? '' : 'disabled'}>${FX.saved ? (dirty ? 'Update team' : 'Saved ✓') : 'Save team'}</button></div>`, YOUR = `<section class="sec glass"><h3>Your ${R.size}${R.subs ? ` + ${R.subs} subs` : ''}</h3><p>Tap C or VC to choose your captain (2×) and vice-captain (1.5×).${R.subs ? ` At least ${R.minEach} players from each team. If one of your ${R.size} doesn’t play, Sub 1 (then Sub 2) comes in automatically.` : ''}</p>${FX.saved ? `<p class="fx-edit">✏️ <b>To change your team:</b> tap <b>⇄ Swap</b> next to a player${R.subs ? ' or sub' : ''} and choose who comes in. Tap <b>C</b> / <b>VC</b> to change captain. Then tap <b>Update team</b>. Open until ${esc(lockTxt(G.ms.find(x => x.match_id === FX.mid) || { starts_at: new Date().toISOString() }))}.</p>` : ''}
       <div class="xi">${FX.players.length ? FX.players.map(id => `<span class="p">${esc(pname(id))} <span class="faint small">${esc(G.ix.player[id]?.code || '')}</span><button class="cv${FX.c === id ? ' on' : ''}" data-act="fxc" data-v="${esc(id)}" aria-label="Captain">C</button><button class="cv vc${FX.vc === id ? ' on' : ''}" data-act="fxvc" data-v="${esc(id)}" aria-label="Vice-captain">VC</button><button class="cv sw" data-act="fxswap" data-v="${esc(id)}" aria-label="Swap ${esc(pname(id))}">⇄ Swap</button></span>`).join('') : '<p class="faint">No players picked yet — tap players in the list above 👆</p>'}</div>
       ${R.subs ? `<h4 class="fx-subh">🔁 Subs <span class="faint small">1 from each team · come in if a starter doesn’t play</span></h4><div class="xi subs">${[0, 1].slice(0, R.subs).map(i => { const id = FX.subs[i];
@@ -1100,7 +1131,7 @@ function drawFX() {
     <p class="pool-help">👇 Tap a player to add him${R.subs ? ` · first ${R.size} = playing, next ${R.subs} = subs` : ''}. Tap again to remove.</p>
     <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr))">${sq.map((t, ix) => `<section class="sec glass pool-t${ix === pt ? ' act' : ''}"><h3>${esc(tcase(t.name))} <span class="faint small">${per(t)} picked${R.subs ? ` · min ${R.minEach}, max ${R.maxOne}` : ` · max ${R.maxOne}`}</span></h3>
       <div class="pool">${t.players.map(p => { const on = FX.players.includes(p.id), sb = FX.subs.indexOf(p.id), lp = recent(p.id), blockS = R.subs && FX.players.length === R.size && FX.subs.length === 1 && sb < 0 && !on && G.ix.player[p.id]?.team === subTm[0];
-        return `<button class="pl${on ? ' on' : ''}${sb >= 0 ? ' on sub' : ''}${blockS ? ' dim' : ''}" data-act="fxpick" data-v="${esc(p.id)}" aria-pressed="${on || sb >= 0}">${sb >= 0 ? `<i class="pl-s">S${sb + 1}</i>` : ''}${p.photo ? `<img class="av" src="${esc(p.photo)}" alt="" loading="lazy" style="width:34px;height:34px">` : ''}<b>${esc(p.name)}${p.captain ? ' <span class="chip admin" style="font-size:10px">C</span>' : ''}</b><span class="faint small">${p.src === 'auction' ? 'Yet to play in S09' : lp != null ? `Last match: ${lp} pts` : ''}</span></button>`; }).join('')}</div></section>`).join('')}</div></div>`;
+        return `<button class="pl${on ? ' on' : ''}${sb >= 0 ? ' on sub' : ''}${blockS ? ' dim' : ''}" data-act="fxpick" data-v="${esc(p.id)}" aria-pressed="${on || sb >= 0}">${sb >= 0 ? `<i class="pl-s">S${sb + 1}</i>` : ''}${p.photo ? `<img class="av" src="${esc(p.photo)}" alt="" loading="lazy" style="width:34px;height:34px">` : ''}<b>${esc(p.name)}${p.captain ? ' <span class="chip admin" style="font-size:10px">C</span>' : ''}</b><span class="faint small">${p.src === 'auction' ? 'Yet to play in S09' : lp != null ? `Last match: ${lp} pts` : ''}</span>${selLine(p.id)}</button>`; }).join('')}</div></section>`).join('')}</div></div>`;
   el.innerHTML = building ? BAR + POOL + YOUR + PITCH + '<div id="fxct"></div>' : BAR + YOUR + PITCH + SHARE + '<div id="fxct"></div>' + '<h3 class="pool-h">Change players</h3>' + POOL;
   if (keepCt) $('#fxct').innerHTML = keepCt; else drawContests();
 }
@@ -1171,7 +1202,7 @@ const PRIZE = { 3: 2, 5: 3, 10: 5, 100: 2 }, MIN_PLAYERS = 3;
 const C_NAMES = { 3: '⚔️ 3-player battle', 5: '🔥 5-player battle', 10: '🏟️ 10-player league', 100: '👑 LCL Battle' };
 async function drawContests() {
   const el = $('#fxct'); if (!el || !FX) return;
-  const mid = FX.mid, saved = !!FX.saved;
+  const mid = FX.mid, saved = !!(G.FMS[mid] || []).length;
   let st = [], mine = [], w = null, lg = []; try { [st, mine, w, lg] = await Promise.all([api.contestStatus(mid), api.myContests(), refreshWallet(), api.coinLog().catch(() => [])]); } catch (e) { el.innerHTML = /function|schema cache|does not exist/i.test(e.message) ? '<section class="sec glass"><h3>Contests</h3><p class="faint">3, 5 and 10-player contests open soon.</p></section>' : `<p class="faint small">${esc(e.message)}</p>`; return; }
   if (!$('#fxct') || FX.mid !== mid) return;
   const gold = !!w, coins = w ? w.coins : 0, dia = w ? w.diamonds || 0 : 0;
@@ -1179,8 +1210,8 @@ async function drawContests() {
   const tag = f => f ? '🪙 1' : 'Free';
   const memb = {}; mine.filter(r => r.match_id === mid).forEach(r => { (memb[r.contest_id] = memb[r.contest_id] || []).push(r); });
   const locked = !isOpen(G.ms.find(x => x.match_id === mid) || { starts_at: 0 });
-  const who = id => (memb[id] || []).map(r => locked ? teamChip(mid, r) : `<span class="ct-m${r.is_me ? ' me' : ''}">${esc(r.name)}${r.is_me ? ' (you)' : ''}</span>`).join('');
-  const priv = {}; mine.filter(r => r.match_id === mid && r.is_private).forEach(r => { (priv[r.contest_id] = priv[r.contest_id] || { id: r.contest_id, code: r.code, size: r.size, fee: r.fee || 0, members: r.members, names: [] }).names.push(r.name + (r.is_me ? ' (you)' : '')); });
+  const who = id => (memb[id] || []).map(r => locked ? teamChip(mid, r, (r.team_no || 1) > 1 ? ` T${r.team_no}` : '') : `<span class="ct-m${r.is_me ? ' me' : ''}">${esc(r.name)}${r.is_me ? ' (you)' : ''}${(r.team_no || 1) > 1 ? ` T${r.team_no}` : ''}</span>`).join('');
+  const priv = {}; mine.filter(r => r.match_id === mid && r.is_private).forEach(r => { (priv[r.contest_id] = priv[r.contest_id] || { id: r.contest_id, myT: 1, code: r.code, size: r.size, fee: r.fee || 0, members: r.members, names: [] }).names.push(r.name + (r.is_me ? ' (you)' : '')); ; if (r.is_me) priv[r.contest_id].myT = r.team_no || 1; });
   const MAX_MINE = 4, MAX_SETS = 10;
   const pubMine = {}; Object.entries(memb).forEach(([id, rows]) => { const r0 = rows[0]; if (!r0.is_private) (pubMine[r0.size] = pubMine[r0.size] || []).push({ id, no: r0.no, rows, members: r0.members }); });
   const card = r => { const f = gold ? +(r.fee ?? mfee) || 0 : 0, mine = (pubMine[r.size] || []).sort((x, y) => x.no - y.no), left = r.size - (r.open_filled || 0);
@@ -1195,7 +1226,7 @@ async function drawContests() {
       ${r.open_id ? `<div class="ct-bar"><i style="width:${Math.round((r.open_filled || 0) / r.size * 100)}%"></i></div>` : ''}
       <div class="ct-f"><span class="${r.open_id && left <= 1 ? 'hot' : ''}">${line}</span>${btn}</div>
       <div class="ct-sets"><span>${r.contests} of ${MAX_SETS} contests started</span><span>You: ${r.mine}/${MAX_MINE}</span></div>
-      ${mine.map(c => `<div class="ct-mine"><div class="ct-mh"><b>#${c.no}</b><span class="${c.members >= r.size ? 'full' : ''}">${c.members >= r.size ? `Full · ${c.members}/${r.size} ✓` : `${c.members}/${r.size} · ${c.members >= MIN_PLAYERS ? 'on' : `needs ${MIN_PLAYERS - c.members} more to play`}`}</span></div><div class="ct-ms">${who(c.id)}</div>${c.members < r.size ? `<button type="button" class="ct-leave" data-act="ctleave" data-v="${c.id}" data-n="${esc(C_NAMES[r.size] + ' #' + c.no)}">Leave #${c.no}${c.rows[0].fee ? ' · coin back' : ''}</button>` : ''}</div>`).join('')}</div>`; };
+      ${mine.map(c => { const myT = (c.rows.find(x => x.is_me) || {}).team_no || 1; return `<div class="ct-mine"><div class="ct-mh"><b>#${c.no} <span class="tno">Team ${myT}</span></b><span class="${c.members >= r.size ? 'full' : ''}">${c.members >= r.size ? `Full · ${c.members}/${r.size} ✓` : `${c.members}/${r.size} · ${c.members >= MIN_PLAYERS ? 'on' : `needs ${MIN_PLAYERS - c.members} more to play`}`}</span></div><div class="ct-ms">${who(c.id)}</div>${c.members < r.size ? `<button type="button" class="ct-leave" data-act="ctleave" data-v="${c.id}" data-n="${esc(C_NAMES[r.size] + ' #' + c.no)}">Leave #${c.no}${c.rows[0].fee ? ' · coin back' : ''}</button>` : ''}${(G.FMS[mid] || []).length > 1 ? `<button type="button" class="ct-sw" data-act="ctswitch" data-v="${c.id}" data-t="${myT}">⇄ Change team</button>` : ''}</div>`; }).join('')}</div>`; };
   const lcl = (pubMine[100] || [])[0];
   const lclCard = `<div class="ct lclb${lcl ? ' on' : ''}"><div class="ct-h"><b>👑 LCL Battle</b><span>Free${gold ? ` · 🏆 ${PRIZE[100]} coins` : ''}</span></div>
     <div class="ct-f"><span>${lcl ? `You’re in · ${lcl.members} fan${lcl.members === 1 ? '' : 's'} so far` : 'Join any one contest below (a 3, 5 or 10-player battle or a challenge) and you’re in automatically — free'}</span>${lcl ? '<span class="ct-ok">✓ In</span>' : ''}</div>
@@ -1213,34 +1244,43 @@ async function drawContests() {
     <div class="ct-g">${st.map(card).join('')}</div>
     <h3 style="margin-top:18px">🤝 Challenge your friends</h3><p>Make a private contest and send the code. Only people with the code can join. Same prizes, and at least ${MIN_PLAYERS} players needed${gold && mfee ? ' — otherwise your coin comes back' : ''}.</p>
     ${Object.values(priv).map(c => `<div class="ct on goldc"><div class="ct-h"><b>Code ${esc(c.code)}</b><span>${c.members}/${c.size} joined${gold && PRIZE[c.size] ? ` · 🏆 ${PRIZE[c.size]} coins` : ''}</span></div><div class="ct-f"><span class="small">${c.members < MIN_PLAYERS ? `Needs ${MIN_PLAYERS - c.members} more to play` : 'Ready to play ✓'}</span>
-      <a class="btn sm" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`⚔️ I challenge you in LCL fantasy! ${tcode(m.team_a)} v ${tcode(m.team_b)}\nJoin my ${c.size}-player challenge with code *${c.code}*${c.fee ? ` (1 gold coin, winner gets ${PRIZE[c.size] || 2} 🪙)` : gold ? ` (free today, winner gets ${PRIZE[c.size] || 2} 🪙)` : ''} before the match starts 🔥\nNew here? You get 10 free gold coins when you sign up.\n\n👉 ${location.origin}/account#join=${c.code}`)}">📲 Send code</a></div>${c.members < c.size ? `<button type="button" class="ct-leave" data-act="ctleave" data-v="${c.id}" data-n="${esc('challenge ' + c.code)}">Leave${c.fee ? ' · coin back' : ''}</button>` : ''}<div class="ct-ms">${c.names.map(n => `<span class="ct-m${/\(you\)$/.test(n) ? ' me' : ''}">${esc(n)}</span>`).join('')}</div></div>`).join('')}
+      <a class="btn sm" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`⚔️ I challenge you in LCL fantasy! ${tcode(m.team_a)} v ${tcode(m.team_b)}\nJoin my ${c.size}-player challenge with code *${c.code}*${c.fee ? ` (1 gold coin, winner gets ${PRIZE[c.size] || 2} 🪙)` : gold ? ` (free today, winner gets ${PRIZE[c.size] || 2} 🪙)` : ''} before the match starts 🔥\nNew here? You get 10 free gold coins when you sign up.\n\n👉 ${location.origin}/account#join=${c.code}`)}">📲 Send code</a></div>${(G.FMS[mid] || []).length > 1 ? `<button type="button" class="ct-sw" data-act="ctswitch" data-v="${c.id}" data-t="${c.myT}">⇄ Change team (now Team ${c.myT})</button>` : ''}${c.members < c.size ? `<button type="button" class="ct-leave" data-act="ctleave" data-v="${c.id}" data-n="${esc('challenge ' + c.code)}">Leave${c.fee ? ' · coin back' : ''}</button>` : ''}<div class="ct-ms">${c.names.map(n => `<span class="ct-m${/\(you\)$/.test(n) ? ' me' : ''}">${esc(n)}</span>`).join('')}</div></div>`).join('')}
     <div class="ct-new">${[3, 5, 10].map(n => `<button type="button" class="btn sm${gold ? ' gold' : ''}" data-act="${saved ? 'ctnew' : 'ctneed'}" data-v="${n}" ${!saved || coins >= mfee ? '' : 'disabled'}>+ ${n}-player challenge${gold ? ` · ${tag(mfee)} · 🏆 ${PRIZE[n]}` : ''}</button>`).join('')}</div>
     ${gold && saved && coins < mfee ? `<p class="faint small" style="margin-top:8px">No gold coins left. Claim your next free coin at the top when the timer reaches zero.</p>` : ''}
     <div class="search" style="margin-top:12px"><input class="inp" name="ctcode" maxlength="8" placeholder="Have a code? e.g. 7KD3QX" style="text-transform:uppercase"><button type="button" class="btn blue" data-act="ctcode">Join</button></div>
     ${gold ? `<h3 class="tier dia" style="margin-top:20px">💎 Diamond contests <span>coming soon</span></h3><div class="ct dia-soon"><div class="ct-h"><b>Private contests hosted by the LCL admin</b><span>💎 ${dia}</span></div><div class="ct-f"><span class="small">Diamond contests will open later. Everyone starts with 0 diamonds.</span></div></div>
     <p class="faint small" style="margin-top:10px">Gold coins and diamonds are free and just for fun: they can’t be bought, sold or exchanged for money.</p>` : ''}</section>`;
 }
+// which of my teams plays? (asks only when I have more than one saved team)
+async function pickTeam(mid, title, cur) {
+  const ts = (G.FMS[mid] || []); if (!ts.length) return null; if (ts.length === 1) return ts[0].team_no;
+  const v = await modal(`<div class="sw"><h4>${esc(title)}</h4><p class="muted small">Choose which of your teams plays in this contest.</p><div class="sw-l">${ts.map(t => `<button type="button" class="sw-p${t.team_no === cur ? ' cur' : ''}" data-v="${t.team_no}"><span class="tno big">T${t.team_no}</span><span><b>Team ${t.team_no}${t.team_no === cur ? ' (playing now)' : ''}</b><small>C ${esc(pname(t.captain))} · VC ${esc(pname(t.vice))} · ${t.players.slice(0, 4).map(pname).map(esc).join(', ')}…</small></span></button>`).join('')}</div><div class="row" style="margin-top:12px"><button class="btn" data-v="">Cancel</button></div></div>`);
+  return v ? +v : null;
+}
 async function joinByCode(code) {
   code = String(code || '').trim().toUpperCase(); if (!code) return;
-  try { const mid = await api.joinChallenge(code); ls.set('lcl.join', ''); toast('You joined the challenge ✓', 'ok'); refreshWallet(false); S.cache.fxMid = mid; S.cache.fxView = 'build'; S.tab = 'fantasy'; showTab(); }
+  try { let tm = 1; const info = await api.challengeInfo(code).catch(() => null); if (info && G && G.FMS && (G.FMS[info.match_id] || []).length > 1) { tm = await pickTeam(info.match_id, 'Join challenge ' + code); if (!tm) return; } else if (info && G && G.FMS && (G.FMS[info.match_id] || []).length) tm = G.FMS[info.match_id][0].team_no;
+    const mid = await api.joinChallenge(code, tm); ls.set('lcl.join', ''); toast('You joined the challenge ✓', 'ok'); refreshWallet(false); S.cache.fxMid = mid; S.cache.fxView = 'build'; S.tab = 'fantasy'; showTab(); }
   catch (e) {
     if (/Save your team/i.test(e.message)) { const info = await api.challengeInfo(code).catch(() => null); ls.set('lcl.join', code);
       if (info) { toast(`${info.creator} challenged you!${info.fee ? ` Entry ${info.fee} gold coin.` : ''} Pick your team, then you'll join automatically.`, 'ok'); S.cache.fxMid = info.match_id; S.cache.fxView = 'build'; S.tab = 'fantasy'; showTab(); return; } }
     ls.set('lcl.join', ''); toast(e.message, 'err');
   }
 }
+const PSTATS = {};
 // view another fan's team once the match has locked (their picks are secret until then)
 const TEAMS_SEEN = {};
-async function teamView(mid, who, name) {
+async function teamView(mid, who, name, tno = 1) {
   const m = G.ms.find(x => x.match_id === mid) || { match_id: mid, team_a: G.fxById[mid]?.a, team_b: G.fxById[mid]?.b, starts_at: G.fxById[mid]?.start };
   if (m.starts_at && isOpen(m)) { toast('Teams stay secret until the match locks.', 'err'); return; }
-  let row = TEAMS_SEEN[mid + '|' + who] || (G.gf || []).find(r => r.match_id === mid && r.who === who);
-  if (!row) { try { const all = (await api.gamesFantasy()).map(G.fixF || (r => r)); all.forEach(r => { TEAMS_SEEN[r.match_id + '|' + r.who] = r; }); G.gf = all; row = TEAMS_SEEN[mid + '|' + who]; } catch (e) { toast(e.message, 'err'); return; } }
+  const key = mid + '|' + who + '|' + tno;
+  let row = TEAMS_SEEN[key] || (G.gf || []).find(r => r.match_id === mid && r.who === who && (r.team_no || 1) === tno);
+  if (!row) { try { const all = (await api.gamesFantasy()).map(G.fixF || (r => r)); all.forEach(r => { TEAMS_SEEN[r.match_id + '|' + r.who + '|' + (r.team_no || 1)] = r; }); G.gf = all; row = TEAMS_SEEN[key]; } catch (e) { toast(e.message, 'err'); return; } }
   if (!row) { await modal(`<h4>${esc(name)}</h4><p class="muted">No team found for this match yet. Teams show here once the match has locked.</p><div class="row"><button class="btn" data-v="">Close</button></div>`); return; }
   const r = G.ix.result[mid], pts = r ? fantasyPoints(row, r) : null;
-  await modal(`<div class="tv-team">${pitchHtml(m, row, pts, `${name}’s team`)}<div class="row" style="justify-content:center;margin-top:10px"><button class="btn" data-v="">Close</button></div></div>`);
+  await modal(`<div class="tv-team">${pitchHtml(m, row, pts, `${name}’s team${tno > 1 ? ' ' + tno : ''}`)}<div class="row" style="justify-content:center;margin-top:10px"><button class="btn" data-v="">Close</button></div></div>`);
 }
-const teamChip = (mid, r, extra = '') => `<button type="button" class="ct-m tm${r.is_me ? ' me' : ''}" data-act="ctteam" data-m="${esc(mid)}" data-w="${esc(r.who)}" data-n="${esc(r.name)}" title="See ${esc(r.name)}’s team">${esc(r.name)}${r.is_me ? ' (you)' : ''}${extra} 👁</button>`;
+const teamChip = (mid, r, extra = '') => `<button type="button" class="ct-m tm${r.is_me ? ' me' : ''}" data-act="ctteam" data-m="${esc(mid)}" data-w="${esc(r.who)}" data-t="${r.team_no || 1}" data-n="${esc(r.name)}" title="See ${esc(r.name)}’s team">${esc(r.name)}${r.is_me ? ' (you)' : ''}${extra} 👁</button>`;
 
 // ---- finished matches: result, every fan's team ranked by points (tap to view), and the match's contest winners
 async function finishedHtml() {
@@ -1248,14 +1288,14 @@ async function finishedHtml() {
   if (!fin.length) return '<div class="sec glass empty"><b>No finished matches yet</b>Matches show here once they lock.</div>';
   const openId = S.cache.fxFin || fin[0].match_id;
   const cards = await Promise.all(fin.map(async m => {
-    const r = G.ix.result[m.match_id], mine = G.FM[m.match_id], myPts = mine && r ? fantasyPoints(mine, r).total : null, open = m.match_id === openId;
+    const r = G.ix.result[m.match_id], mine = G.FM[m.match_id], b = myBest(m.match_id), myPts = b ? b.p.total : null, open = m.match_id === openId;
     const head = `<button type="button" class="fin-h" data-act="fxfin" data-v="${esc(m.match_id)}" aria-expanded="${open}">
       <span class="fin-t">${tBadge(m.team_a)} <b>${esc(tcode(m.team_a))} v ${esc(tcode(m.team_b))}</b> ${tBadge(m.team_b)}</span>
       <span class="fin-s">${new Date(m.starts_at).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })} · ${r ? `🏆 ${r.winner ? esc(tcode(r.winner)) + esc((r.text || ' won').replace(r.winner, '')) : 'No result'}${r.potm ? ` · POTM ${esc(pname(r.potm))}` : ''}` : Date.now() < Date.parse(m.starts_at) ? '🔒 Locked · starts soon' : '⏳ Scorecard soon'}</span>
-      <span class="fin-me">${mine ? (myPts != null ? `You: <b>${myPts}</b> pts` : 'Your team is in') : 'You didn’t play'}</span><span class="fin-x">${open ? '▲' : '▼'}</span></button>`;
+      <span class="fin-me">${mine ? (myPts != null ? `You: <b>${myPts}</b> pts${(G.FMS[m.match_id] || []).length > 1 ? ` <small>(best of ${(G.FMS[m.match_id] || []).length})</small>` : ''}` : 'Your team is in') : 'You didn’t play'}</span><span class="fin-x">${open ? '▲' : '▼'}</span></button>`;
     if (!open) return `<div class="fin glass">${head}</div>`;
     const teams = (G.gf || []).filter(x => x.match_id === m.match_id).map(x => ({ ...x, pts: r ? fantasyPoints(x, r).total : null })).sort((a, b) => (b.pts ?? -1e9) - (a.pts ?? -1e9) || a.name.localeCompare(b.name));
-    const list = teams.length ? `<ol class="fin-l">${teams.map((x, i) => `<li class="${x.is_me ? 'me' : ''}"><span class="fin-r">${r ? i + 1 : '•'}</span><button type="button" class="lnk-team" data-act="ctteam" data-m="${esc(m.match_id)}" data-w="${esc(x.who)}" data-n="${esc(x.name)}">${esc(x.name)}${x.is_me ? ' (you)' : ''} 👁</button><span class="faint small">C ${esc(pname(x.captain))} · VC ${esc(pname(x.vice))}</span><b>${x.pts == null ? '—' : x.pts}</b></li>`).join('')}</ol>`
+    const list = teams.length ? `<ol class="fin-l">${teams.map((x, i) => `<li class="${x.is_me ? 'me' : ''}"><span class="fin-r">${r ? i + 1 : '•'}</span><button type="button" class="lnk-team" data-act="ctteam" data-m="${esc(m.match_id)}" data-w="${esc(x.who)}" data-t="${x.team_no || 1}" data-n="${esc(x.name)}">${esc(x.name)}${(x.team_no || 1) > 1 ? ' T' + x.team_no : ''}${x.is_me ? ' (you)' : ''} 👁</button><span class="faint small">C ${esc(pname(x.captain))} · VC ${esc(pname(x.vice))}</span><b>${x.pts == null ? '—' : x.pts}</b></li>`).join('')}</ol>`
       : '<p class="faint">No fantasy teams for this match.</p>';
     const ct = await contestResultsHtml(m.match_id);
     return `<div class="fin glass open">${head}<div class="fin-b"><h4>⭐ All teams (${teams.length})</h4><p class="faint small" style="margin:0 0 6px">Tap a name to see the full team.</p>${list}${ct}</div></div>`;
@@ -1265,22 +1305,22 @@ async function finishedHtml() {
 
 function contestResults(m) {
   const mine = (G.ct || []).filter(r => r.match_id === m.match_id); if (!mine.length) return '';
-  const res = G.ix.result[m.match_id], byWho = {}; G.gf.filter(r => r.match_id === m.match_id).forEach(r => { byWho[r.who] = r; });
+  const res = G.ix.result[m.match_id], byWho = {}; G.gf.filter(r => r.match_id === m.match_id).forEach(r => { byWho[r.who + '|' + (r.team_no || 1)] = r; });
   const groups = {}; mine.forEach(r => { (groups[r.contest_id] = groups[r.contest_id] || { size: r.size, no: r.no, code: r.code, fee: r.fee || 0, settled: r.settled, members: r.members, rows: [] }).rows.push(r); });
-  return `<div class="ctr">${Object.values(groups).map(g => { const rows = g.rows.map(r => ({ ...r, pts: res && byWho[r.who] ? fantasyPoints(byWho[r.who], res).total : null })).sort((a, b) => (b.pts ?? -1) - (a.pts ?? -1));
+  return `<div class="ctr">${Object.values(groups).map(g => { const rows = g.rows.map(r => { const t = byWho[r.who + '|' + (r.team_no || 1)]; return { ...r, pts: res && t ? fantasyPoints(t, res).total : null }; }).sort((a, b) => (b.pts ?? -1) - (a.pts ?? -1));
     const me = rows.findIndex(r => r.is_me), top = res && rows.length ? rows[0].pts : null, won = res && rows[me] && rows[me].pts === top;
     const pz = PRIZE[g.size] || 0;
     const pay = !S.wallet ? '' : g.members < MIN_PLAYERS ? `<div class="ct-pay">↩️ Fewer than ${MIN_PLAYERS} players · no prize${g.fee ? ' · your coin is refunded' : ''}</div>` : !pz ? '' : !res ? `<div class="ct-pay">🪙 Winner gets ${pz} gold coins</div>` : won ? `<div class="ct-pay win">🏆 You won ${pz} gold coins${g.settled ? '' : ' · paid shortly'}</div>` : '<div class="ct-pay">Better luck next match 🍀</div>';
     return `<div class="ct on${g.fee ? ' goldc' : ''}"><div class="ct-h"><b>${g.code ? '🤝 Challenge ' + esc(g.code) : '🪙 ' + C_NAMES[g.size] + (g.no ? ` #${g.no}` : '')}</b><span>${res ? `You: #${me + 1} of ${rows.length}` : 'Points after the scorecard'}</span></div>${pay}
-      <div class="list">${rows.map((r, i) => `<div class="kvl"><span>${res ? `${i + 1}. ` : ''}<button type="button" class="lnk-team" data-act="ctteam" data-m="${esc(m.match_id)}" data-w="${esc(r.who)}" data-n="${esc(r.name)}">${esc(r.name)} 👁</button>${r.is_me ? ' <span class="chip">You</span>' : ''}</span><span>${r.pts == null ? '—' : r.pts}</span></div>`).join('')}</div><p class="faint small" style="margin:6px 0 0">👁 Tap a name to see their team.</p></div>`; }).join('')}</div>`;
+      <div class="list">${rows.map((r, i) => `<div class="kvl"><span>${res ? `${i + 1}. ` : ''}<button type="button" class="lnk-team" data-act="ctteam" data-m="${esc(m.match_id)}" data-w="${esc(r.who)}" data-t="${r.team_no || 1}" data-n="${esc(r.name)}">${esc(r.name)}${(r.team_no || 1) > 1 ? ' T' + r.team_no : ''} 👁</button>${r.is_me ? ' <span class="chip">You</span>' : ''}</span><span>${r.pts == null ? '—' : r.pts}</span></div>`).join('')}</div><p class="faint small" style="margin:6px 0 0">👁 Tap a name to see their team.</p></div>`; }).join('')}</div>`;
 }
 
-function fxPast(m) {
-  const row = G.FM[m.match_id], r = G.ix.result[m.match_id], pts = fantasyPoints(row, r);
+function fxPast(m, row = G.FM[m.match_id], first = true) {
+  const r = G.ix.result[m.match_id], pts = fantasyPoints(row, r);
   return `<article class="match glass"><div class="meta"><span>${esc(tcode(m.team_a))} v ${esc(tcode(m.team_b))} · ${fmtDT(m.starts_at)}</span><span>${pts ? `<b style="color:var(--gold)">${pts.total} pts</b>` : 'Points after the scorecard'}</span></div>
-    ${pitchHtml(m, row, pts, `${S.profile.full_name.split(' ')[0]}’s team`)}
+    ${pitchHtml(m, row, pts, `${S.profile.full_name.split(' ')[0]}’s team${(G.FMS[m.match_id] || []).length > 1 ? ' ' + (row.team_no || 1) : ''}`)}
     ${Date.now() >= Date.parse(m.starts_at) ? `<div class="row" style="justify-content:center;margin:-4px 0 10px"><a class="btn sm" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`⭐ My LCL fantasy team · ${tcode(m.team_a)} v ${tcode(m.team_b)}${pts ? ` · ${pts.total} points` : ''}\n` + row.players.map(id => { const e = pts && pts.each.find(x => x.id === id); return `• ${pname(id)}${id === row.captain ? ' (C)' : id === row.vice ? ' (VC)' : ''}${e ? ` – ${e.pts}` : ''}`; }).join('\n') + ((row.subs || []).length ? '\nSubs: ' + row.subs.map(pname).join(', ') : '') + `\n\n👉 ${location.origin}/account`)}">📲 Share my team</a></div>` : '<p class="faint small" style="text-align:center;margin:-4px 0 10px">🔒 Team locked · you can share it once the match starts</p>'}
-    ${contestResults(m)}
+    ${first ? contestResults(m) : ''}
     <details class="fxg-more"><summary>Score details</summary><div class="list">${[...row.players, ...(row.subs || [])].map((id, k) => { const e = pts && pts.each.find(x => x.id === id), ln = r && r.lines[id], isSub = k >= row.players.length, rep = pts && pts.each.find(x => x.for === id);
       return `<div class="kvl"><span>${esc(pname(id))}${id === row.captain ? ' <span class="chip admin" style="font-size:10px">C</span>' : id === row.vice ? ' <span class="chip" style="font-size:10px">VC</span>' : ''}${isSub ? ` <span class="chip" style="font-size:10px">Sub ${k - row.players.length + 1}</span>${e ? ` <span class="faint small">in for ${esc(pname(e.for))}</span>` : ''}` : ''}${ln ? ` <span class="faint small">${ln.r != null ? `${ln.r}(${ln.b})` : ''}${ln.w != null ? ` ${ln.w}/${ln.rc}` : ''}</span>` : ''}</span><span>${e ? `${e.pts}${e.m !== 1 ? ` <span class="faint small">(${e.base}×${e.m})</span>` : ''}` : r ? (isSub ? '<span class="faint">not needed</span>' : `<span class="faint">didn’t play${rep ? ` → ${esc(pname(rep.id))}` : ' · 0'}</span>`) : '—'}</span></div>`; }).join('')}</div></details></article>`;
 }
@@ -1315,9 +1355,9 @@ async function contestResultsHtml(only) {
       const name = c.size === 100 ? '👑 LCL Battle' : c.priv ? `🤝 Challenge (${c.size})` : `${C_NAMES[c.size]} #${c.no}`, pz = PRIZE[c.size] || 0;
       if (c.rows.length < MIN_PLAYERS) return `<div class="cr"><div class="cr-h"><b>${name}</b><span class="faint small">${c.rows.length} player${c.rows.length === 1 ? '' : 's'} · not enough to play</span></div></div>`;
       if (!r) return `<div class="cr"><div class="cr-h"><b>${name}</b><span class="faint small">${c.rows.length} players · waiting for the scorecard</span></div></div>`;
-      const st = c.rows.map(x => ({ ...x, pts: x.players ? fantasyPoints(G.fixF(x), r)?.total || 0 : 0 })).sort((a, b) => b.pts - a.pts), top = st[0].pts;
-      return `<div class="cr"><div class="cr-h"><b>${name}</b><span>🏆 ${st.filter(x => x.pts === top).map(x => `<b class="${x.is_me ? 'me' : ''}">${esc(x.name)}</b>`).join(' & ')} · ${top} pts${pz ? ` · +${pz} 🪙` : ''}</span></div>
-        <details><summary>Standings (${st.length})</summary><ol class="cr-l">${st.map(x => { TEAMS_SEEN[mid + '|' + x.who] = TEAMS_SEEN[mid + '|' + x.who] || (x.players ? G.fixF(x) : null); return `<li class="${x.is_me ? 'me' : ''}"><button type="button" class="lnk-team" data-act="ctteam" data-m="${esc(mid)}" data-w="${esc(x.who)}" data-n="${esc(x.name)}">${esc(x.name)}${x.is_me ? ' (you)' : ''} 👁</button><b>${x.pts}</b></li>`; }).join('')}</ol></details></div>`;
+      const st = c.rows.map(x => ({ ...x, team_no: x.team_no || 1, pts: x.players ? fantasyPoints(G.fixF(x), r)?.total || 0 : 0 })).sort((a, b) => b.pts - a.pts), top = st[0].pts;
+      return `<div class="cr"><div class="cr-h"><b>${name}</b><span>🏆 ${[...new Set(st.filter(x => x.pts === top).map(x => x.name + (x.is_me ? '|me' : '')))].map(n => `<b class="${n.endsWith('|me') ? 'me' : ''}">${esc(n.replace('|me', ''))}</b>`).join(' & ')} · ${top} pts${pz ? ` · +${pz} 🪙` : ''}</span></div>
+        <details><summary>Standings (${st.length})</summary><ol class="cr-l">${st.map(x => { const kk = mid + '|' + x.who + '|' + x.team_no; TEAMS_SEEN[kk] = TEAMS_SEEN[kk] || (x.players ? G.fixF(x) : null); return `<li class="${x.is_me ? 'me' : ''}"><button type="button" class="lnk-team" data-act="ctteam" data-m="${esc(mid)}" data-w="${esc(x.who)}" data-t="${x.team_no}" data-n="${esc(x.name)}">${esc(x.name)}${x.team_no > 1 ? ' T' + x.team_no : ''}${x.is_me ? ' (you)' : ''} 👁</button><b>${x.pts}</b></li>`; }).join('')}</ol></details></div>`;
     }).join('');
     return `<div class="cr-m"><h4>${esc(tcode(fx.a || ''))} v ${esc(tcode(fx.b || ''))} <span class="faint small">${fx.start ? new Date(fx.start).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }) : ''}${r ? '' : ' · scorecard soon'}</span></h4>${body}</div>`;
   }).join('');
@@ -1345,7 +1385,7 @@ document.addEventListener('change', e => {
   const s = e.target.closest && e.target.closest('[data-g]');
   if (s && G) { const d = G.draft[s.dataset.m]; d[s.dataset.g] = s.value; const b = $(`[data-act=gsave][data-m="${CSS.escape(s.dataset.m)}"]`), mine = G.P[s.dataset.m] || {}; if (b) b.disabled = !(d.pick && ['pick', 'potm', 'top_bat', 'top_bowl'].some(k => (d[k] || '') !== (mine[k] || ''))); return; }
   const fm = e.target.closest && e.target.closest('[data-fxm]');
-  if (fm && G) { const saved = G.FM[fm.value]; FX = { mid: fm.value, players: [...(saved?.players || [])], subs: [...(saved?.subs || [])], c: saved?.captain || '', vc: saved?.vice || '', saved }; drawFX(); }
+  if (fm && G) { const saved = G.FM[fm.value]; FX = { mid: fm.value, team: 1, players: [...(saved?.players || [])], subs: [...(saved?.subs || [])], c: saved?.captain || '', vc: saved?.vice || '', saved }; drawFX(); }
 });
 async function gamesClick(act, el, v) {
   if (act === 'gpick') { const d = G.draft[el.dataset.m]; d.pick = v; const card = el.closest('.match'); $$('.pick', card).forEach(b => { const on = b.dataset.v === v; b.classList.toggle('me', on); b.setAttribute('aria-pressed', on); }); const b = $('[data-act=gsave]', card), mine = G.P[el.dataset.m] || {}; b.disabled = !['pick', 'potm', 'top_bat', 'top_bowl'].some(k => (d[k] || '') !== (mine[k] || '')); return true; }
@@ -1354,7 +1394,11 @@ async function gamesClick(act, el, v) {
   if (act === 'coins') { if (S.wallet && Date.parse(S.wallet.next_bonus_at) <= Date.now()) await claimBonus(el); else { S.tab = 'fantasy'; showTab(); } return true; }
   if (act === 'fxtab') { S.cache.fxTab = v; CB_CACHE = null; showTab(); return true; }
   if (act === 'fxfin') { S.cache.fxFin = S.cache.fxFin === v ? '__none' : v; showTab(); return true; }
-  if (act === 'ctteam') { await teamView(el.dataset.m, el.dataset.w, el.dataset.n); return true; }
+  if (act === 'ctteam') { await teamView(el.dataset.m, el.dataset.w, el.dataset.n, +(el.dataset.t || 1)); return true; }
+  if (act === 'ctswitch') {
+    const tm = await pickTeam(FX.mid, 'Change the team playing in this contest', +el.dataset.t); if (!tm || tm === +el.dataset.t) return true;
+    busy(el, true); try { await api.switchTeam(+v, tm); toast(`Team ${tm} now plays in this contest ✓`, 'ok'); } catch (e) { toast(e.message, 'err'); } finally { $('#fxct').innerHTML = ''; drawContests(); } return true;
+  }
   if (act === 'ctleave') {
     if (!await confirmBox(`Leave ${el.dataset.n}?`, 'You can leave because this contest isn’t full yet. Your coin comes back if you paid one. You can join again later.', 'Leave', 'red')) return true;
     busy(el, true);
@@ -1370,6 +1414,19 @@ async function gamesClick(act, el, v) {
     (go || $('#fxm .fbar'))?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     if (go) { go.classList.remove('flash'); void go.offsetWidth; go.classList.add('flash'); }
     return true;
+  }
+  if (act === 'fxteam') {
+    const TS = S.cache.fxTeam = S.cache.fxTeam || {}, mine = G.FMS[FX.mid] || [];
+    let n = v === 'new' ? [1, 2, 3, 4].find(k => !mine.some(t => t.team_no === k)) : +v; if (!n) { toast('You already have 4 teams for this match.', 'err'); return true; }
+    const sv = mine.find(t => t.team_no === n) || null, copy = v === 'new' && FX.players.length ? FX : null;
+    TS[FX.mid] = n;
+    FX = { mid: FX.mid, team: n, pt: FX.pt, players: [...(sv ? sv.players : copy ? copy.players : [])], subs: [...(sv ? sv.subs || [] : copy ? copy.subs || [] : [])], c: sv ? sv.captain : copy ? copy.c : '', vc: sv ? sv.vice : copy ? copy.vc : '', saved: sv };
+    if (v === 'new') toast(`Team ${n}: ${copy ? 'started as a copy of your current team — change players, C or VC, then Save team' : 'pick your players, then Save team'}`, 'ok');
+    drawFX(); return true;
+  }
+  if (act === 'fxdelteam') {
+    if (!await confirmBox(`Delete Team ${v}?`, 'This removes this team for this match. A team playing in a contest can’t be deleted — switch that contest to another team first.', 'Delete', 'red')) return true;
+    busy(el, true); try { await api.deleteTeam(FX.mid, +v); toast(`Team ${v} deleted`, 'ok'); delete (S.cache.fxTeam || {})[FX.mid]; } catch (e) { toast(e.message, 'err'); } finally { showTab(); } return true;
   }
   if (act === 'fxpt') { FX.pt = +v; drawFX(); return true; }
   if (act === 'fxsubup') { FX.subs = [v, ...FX.subs.filter(x => x !== v)]; drawFX(); return true; }
@@ -1410,8 +1467,8 @@ async function gamesClick(act, el, v) {
     else { FX.subs = FX.subs || []; FX.subs.push(v); }
     drawFX(); if (FX.players.length + (FX.subs || []).length === R.total && i < 0 && j < 0) setTimeout(() => $('#fxm .xi')?.closest('section')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60); return true;
   }
-  if (act === 'ctjoin') { busy(el, true); try { await api.joinContest(FX.mid, +v); toast(`You joined a ${v}-player contest ✓ You can be in up to 4 per match.`, 'ok'); refreshWallet(false); } catch (e) { toast(e.message, 'err'); } $('#fxct').innerHTML = ''; drawContests(); return true; }
-  if (act === 'ctnew') { busy(el, true); try { const code = await api.createChallenge(FX.mid, +v); toast(`Challenge created: code ${code}. Send it to your friends!`, 'ok'); refreshWallet(false); } catch (e) { toast(e.message, 'err'); } $('#fxct').innerHTML = ''; drawContests(); return true; }
+  if (act === 'ctjoin') { const tm = await pickTeam(FX.mid, `Join the ${v}-player battle`); if (!tm) return true; busy(el, true); try { await api.joinContest(FX.mid, +v, tm); toast(`You joined a ${v}-player contest ✓ You can be in up to 4 per match.`, 'ok'); refreshWallet(false); } catch (e) { toast(e.message, 'err'); } $('#fxct').innerHTML = ''; drawContests(); return true; }
+  if (act === 'ctnew') { const tm = await pickTeam(FX.mid, `Create a ${v}-player challenge`); if (!tm) return true; busy(el, true); try { const code = await api.createChallenge(FX.mid, +v, tm); toast(`Challenge created: code ${code}. Send it to your friends!`, 'ok'); refreshWallet(false); } catch (e) { toast(e.message, 'err'); } $('#fxct').innerHTML = ''; drawContests(); return true; }
   if (act === 'ctcode') { const i = $('[name=ctcode]'); busy(el, true); await joinByCode(i && i.value); return true; }
   if (act === 'fxopen') { S.cache.fxMid = v; S.cache.fxView = 'build'; S.tab = 'fantasy'; window.scrollTo({ top: 0, behavior: 'smooth' }); showTab(); return true; }
   if (act === 'fxlist') { S.cache.fxView = 'list'; window.scrollTo({ top: 0, behavior: 'smooth' }); showTab(); return true; }
@@ -1429,7 +1486,7 @@ async function gamesClick(act, el, v) {
     if (go && !(FX.players.length < R.size)) { go.classList.remove('flash'); void go.offsetWidth; go.classList.add('flash'); }
     return true;
   }
-  if (act === 'fxsave') { busy(el, true); await api.saveFantasyMatch({ match_id: FX.mid, players: FX.players, ...(FX.subs && FX.subs.length ? { subs: FX.subs } : {}), captain: FX.c, vice: FX.vc }); toast(`Team saved ✓ You can change it any time until ${lockTxt(G.ms.find(x => x.match_id === FX.mid) || { starts_at: new Date().toISOString() })}`, 'ok'); const pend = ls.get('lcl.join'); if (pend) return joinByCode(pend), true; showTab(); return true; }
+  if (act === 'fxsave') { busy(el, true); await api.saveFantasyMatch({ match_id: FX.mid, team_no: FX.team || 1, players: FX.players, ...(FX.subs && FX.subs.length ? { subs: FX.subs } : {}), captain: FX.c, vice: FX.vc }); PSTATS[FX.mid] = null; toast(`Team ${FX.team || 1} saved ✓ You can change it any time until ${lockTxt(G.ms.find(x => x.match_id === FX.mid) || { starts_at: new Date().toISOString() })}`, 'ok'); const pend = ls.get('lcl.join'); if (pend) return joinByCode(pend), true; showTab(); return true; }
   if (act === 'fsync') { busy(el, true); await syncFixtures(false); showTab(); return true; }
   return false;
 }
