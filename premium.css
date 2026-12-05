@@ -353,3 +353,8 @@ nav.tabs{background:rgba(6,14,36,.97);-webkit-backdrop-filter:blur(12px);backdro
 .gift-f textarea{font:inherit;font-size:14px;line-height:1.4}
 .gift-n{flex-wrap:wrap}.gift-n span{width:40px;height:40px}
 .ct-leave{margin-top:8px;background:none;border:1px solid rgba(248,113,113,.6);color:#fca5a5;border-radius:999px;padding:5px 12px;font:inherit;font-size:12px;font-weight:700;cursor:pointer}.ct-leave:hover{background:rgba(248,113,113,.12)}
+.ct-m.tm{cursor:pointer;font:inherit;font-size:12px;color:inherit}
+.ct-m.tm:hover{border-color:#ffd54a}
+.lnk-team{background:none;border:0;padding:0;color:inherit;font:inherit;cursor:pointer;text-decoration:underline dotted rgba(255,213,74,.6);text-underline-offset:3px}
+.modal .tv-team{max-height:82vh;overflow:auto;min-width:min(92vw,440px)}
+.modal>.glass:has(.tv-team){width:min(96vw,480px);max-width:96vw;box-sizing:border-box;padding:10px}

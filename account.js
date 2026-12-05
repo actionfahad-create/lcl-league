@@ -1175,7 +1175,8 @@ async function drawContests() {
   const m = G.ms.find(x => x.match_id === mid) || {}, mfee = gold ? feeFor(m) : 0;
   const tag = f => f ? '🪙 1' : 'Free';
   const memb = {}; mine.filter(r => r.match_id === mid).forEach(r => { (memb[r.contest_id] = memb[r.contest_id] || []).push(r); });
-  const who = id => (memb[id] || []).map(r => `<span class="ct-m${r.is_me ? ' me' : ''}">${esc(r.name)}${r.is_me ? ' (you)' : ''}</span>`).join('');
+  const locked = !isOpen(G.ms.find(x => x.match_id === mid) || { starts_at: 0 });
+  const who = id => (memb[id] || []).map(r => locked ? teamChip(mid, r) : `<span class="ct-m${r.is_me ? ' me' : ''}">${esc(r.name)}${r.is_me ? ' (you)' : ''}</span>`).join('');
   const priv = {}; mine.filter(r => r.match_id === mid && r.is_private).forEach(r => { (priv[r.contest_id] = priv[r.contest_id] || { id: r.contest_id, code: r.code, size: r.size, fee: r.fee || 0, members: r.members, names: [] }).names.push(r.name + (r.is_me ? ' (you)' : '')); });
   const MAX_MINE = 4, MAX_SETS = 10;
   const pubMine = {}; Object.entries(memb).forEach(([id, rows]) => { const r0 = rows[0]; if (!r0.is_private) (pubMine[r0.size] = pubMine[r0.size] || []).push({ id, no: r0.no, rows, members: r0.members }); });
@@ -1225,6 +1226,19 @@ async function joinByCode(code) {
     ls.set('lcl.join', ''); toast(e.message, 'err');
   }
 }
+// view another fan's team once the match has locked (their picks are secret until then)
+const TEAMS_SEEN = {};
+async function teamView(mid, who, name) {
+  const m = G.ms.find(x => x.match_id === mid) || { match_id: mid, team_a: G.fxById[mid]?.a, team_b: G.fxById[mid]?.b, starts_at: G.fxById[mid]?.start };
+  if (m.starts_at && isOpen(m)) { toast('Teams stay secret until the match locks.', 'err'); return; }
+  let row = TEAMS_SEEN[mid + '|' + who] || (G.gf || []).find(r => r.match_id === mid && r.who === who);
+  if (!row) { try { const all = (await api.gamesFantasy()).map(G.fixF || (r => r)); all.forEach(r => { TEAMS_SEEN[r.match_id + '|' + r.who] = r; }); G.gf = all; row = TEAMS_SEEN[mid + '|' + who]; } catch (e) { toast(e.message, 'err'); return; } }
+  if (!row) { await modal(`<h4>${esc(name)}</h4><p class="muted">No team found for this match yet. Teams show here once the match has locked.</p><div class="row"><button class="btn" data-v="">Close</button></div>`); return; }
+  const r = G.ix.result[mid], pts = r ? fantasyPoints(row, r) : null;
+  await modal(`<div class="tv-team">${pitchHtml(m, row, pts, `${name}’s team`)}<div class="row" style="justify-content:center;margin-top:10px"><button class="btn" data-v="">Close</button></div></div>`);
+}
+const teamChip = (mid, r, extra = '') => `<button type="button" class="ct-m tm${r.is_me ? ' me' : ''}" data-act="ctteam" data-m="${esc(mid)}" data-w="${esc(r.who)}" data-n="${esc(r.name)}" title="See ${esc(r.name)}’s team">${esc(r.name)}${r.is_me ? ' (you)' : ''}${extra} 👁</button>`;
+
 function contestResults(m) {
   const mine = (G.ct || []).filter(r => r.match_id === m.match_id); if (!mine.length) return '';
   const res = G.ix.result[m.match_id], byWho = {}; G.gf.filter(r => r.match_id === m.match_id).forEach(r => { byWho[r.who] = r; });
@@ -1234,7 +1248,7 @@ function contestResults(m) {
     const pz = PRIZE[g.size] || 0;
     const pay = !S.wallet ? '' : g.members < MIN_PLAYERS ? `<div class="ct-pay">↩️ Fewer than ${MIN_PLAYERS} players · no prize${g.fee ? ' · your coin is refunded' : ''}</div>` : !pz ? '' : !res ? `<div class="ct-pay">🪙 Winner gets ${pz} gold coins</div>` : won ? `<div class="ct-pay win">🏆 You won ${pz} gold coins${g.settled ? '' : ' · paid shortly'}</div>` : '<div class="ct-pay">Better luck next match 🍀</div>';
     return `<div class="ct on${g.fee ? ' goldc' : ''}"><div class="ct-h"><b>${g.code ? '🤝 Challenge ' + esc(g.code) : '🪙 ' + C_NAMES[g.size] + (g.no ? ` #${g.no}` : '')}</b><span>${res ? `You: #${me + 1} of ${rows.length}` : 'Points after the scorecard'}</span></div>${pay}
-      <div class="list">${rows.map((r, i) => `<div class="kvl"><span>${res ? `${i + 1}. ` : ''}${esc(r.name)}${r.is_me ? ' <span class="chip">You</span>' : ''}</span><span>${r.pts == null ? '—' : r.pts}</span></div>`).join('')}</div></div>`; }).join('')}</div>`;
+      <div class="list">${rows.map((r, i) => `<div class="kvl"><span>${res ? `${i + 1}. ` : ''}<button type="button" class="lnk-team" data-act="ctteam" data-m="${esc(m.match_id)}" data-w="${esc(r.who)}" data-n="${esc(r.name)}">${esc(r.name)} 👁</button>${r.is_me ? ' <span class="chip">You</span>' : ''}</span><span>${r.pts == null ? '—' : r.pts}</span></div>`).join('')}</div><p class="faint small" style="margin:6px 0 0">👁 Tap a name to see their team.</p></div>`; }).join('')}</div>`;
 }
 
 function fxPast(m) {
@@ -1277,7 +1291,7 @@ async function contestResultsHtml() {
       if (!r) return `<div class="cr"><div class="cr-h"><b>${name}</b><span class="faint small">${c.rows.length} players · waiting for the scorecard</span></div></div>`;
       const st = c.rows.map(x => ({ ...x, pts: x.players ? fantasyPoints(G.fixF(x), r)?.total || 0 : 0 })).sort((a, b) => b.pts - a.pts), top = st[0].pts;
       return `<div class="cr"><div class="cr-h"><b>${name}</b><span>🏆 ${st.filter(x => x.pts === top).map(x => `<b class="${x.is_me ? 'me' : ''}">${esc(x.name)}</b>`).join(' & ')} · ${top} pts${pz ? ` · +${pz} 🪙` : ''}</span></div>
-        <details><summary>Standings (${st.length})</summary><ol class="cr-l">${st.map(x => `<li class="${x.is_me ? 'me' : ''}"><span>${esc(x.name)}${x.is_me ? ' (you)' : ''}</span><b>${x.pts}</b></li>`).join('')}</ol></details></div>`;
+        <details><summary>Standings (${st.length})</summary><ol class="cr-l">${st.map(x => { TEAMS_SEEN[mid + '|' + x.who] = TEAMS_SEEN[mid + '|' + x.who] || (x.players ? G.fixF(x) : null); return `<li class="${x.is_me ? 'me' : ''}"><button type="button" class="lnk-team" data-act="ctteam" data-m="${esc(mid)}" data-w="${esc(x.who)}" data-n="${esc(x.name)}">${esc(x.name)}${x.is_me ? ' (you)' : ''} 👁</button><b>${x.pts}</b></li>`; }).join('')}</ol></details></div>`;
     }).join('');
     return `<div class="cr-m"><h4>${esc(tcode(fx.a || ''))} v ${esc(tcode(fx.b || ''))} <span class="faint small">${fx.start ? new Date(fx.start).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }) : ''}${r ? '' : ' · scorecard soon'}</span></h4>${body}</div>`;
   }).join('');
@@ -1311,6 +1325,7 @@ async function gamesClick(act, el, v) {
   if (act === 'gsave') { const m = el.dataset.m, d = G.draft[m]; busy(el, true); await api.savePrediction({ match_id: m, pick: d.pick, potm: d.potm || null, top_bat: d.top_bat || null, top_bowl: d.top_bowl || null }); delete G.draft[m]; toast('Your picks are saved', 'ok'); showTab(); return true; }
   if (act === 'claim') { await claimBonus(el); return true; }
   if (act === 'coins') { if (S.wallet && Date.parse(S.wallet.next_bonus_at) <= Date.now()) await claimBonus(el); else { S.tab = 'fantasy'; showTab(); } return true; }
+  if (act === 'ctteam') { await teamView(el.dataset.m, el.dataset.w, el.dataset.n); return true; }
   if (act === 'ctleave') {
     if (!await confirmBox(`Leave ${el.dataset.n}?`, 'You can leave because this contest isn’t full yet. Your coin comes back if you paid one. You can join again later.', 'Leave', 'red')) return true;
     busy(el, true);
