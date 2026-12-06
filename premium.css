@@ -418,3 +418,5 @@ nav.tabs{background:rgba(6,14,36,.97);-webkit-backdrop-filter:blur(12px);backdro
 .ct-li small{color:#9aa6cf;font-size:11.5px}
 .ct-lr.hot .ct-li small{color:#fca5a5}
 .ct-lr .btn.sm{flex:none;white-space:nowrap}
+
+.ct-wait .ct-why{display:block;font-size:10.5px;font-weight:600;opacity:.75;margin-top:1px}
