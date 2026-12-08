@@ -2696,6 +2696,14 @@ const LCL = (() => {
     model.matches.forEach(m => { if (m._cat !== 'Domestic' || !m._tour || !m._tour.league) return; let s = g.get(m.format); if (!s) g.set(m.format, s = new Set()); s.add(m._tour.league); });
     return model._domL = g;
   }
+  // day the STUMPS career totals were collected ("collected 6 Nov 2026"); scorecards from that day on are added on top
+  function stumpsCut(model) {
+    if (model._cut !== undefined) return model._cut;
+    const c = (model.cfg && model.cfg.stumpsAsOf) || '', src = String((model.raw && model.raw.historySource) || model.historySource || '');
+    let d = /^\d{4}-\d{2}-\d{2}$/.test(c) ? c : '';
+    if (!d) { const m = /collected (\d{1,2}) (\w{3})\w* (\d{4})/i.exec(src); if (m) { const mo = 'janfebmaraprmayjunjulaugsepoctnovdec'.indexOf(m[2].toLowerCase()) / 3 + 1; if (mo > 0) d = `${m[3]}-${String(mo).padStart(2, '0')}-${String(m[1]).padStart(2, '0')}`; } }
+    return model._cut = d || '2026-11-06';
+  }
   function playerScopes(model, p) {
     if (p._scopes) return p._scopes;
     const out = [];
@@ -2715,11 +2723,19 @@ const LCL = (() => {
         else addInto(intl, x);
       });
       if (split.size) { const g = new Map(); p.matches.filter(x => !x.m.lite && x.m._cat === 'Domestic' && split.has(x.m.format)).forEach(x => { const k = x.m._tour.league; g.set(k, (g.get(k) || []).concat([x])); }); g.forEach((xs, k) => comps.set(k, addInto(comps.get(k) || blank(), fromMatches(xs)))); }
+      // STUMPS totals stop on the day they were collected: every scorecard from that day on is added on top,
+      // so Career, International, each format, Domestic and each competition stay up to date automatically
+      const cut = stumpsCut(model), fx = {};
+      if (cut) p.matches.filter(x => !x.m.lite && String(x.m.date).slice(0, 10) >= cut).forEach(x => {
+        const fm = x.m.format, t = fromMatches([x]); addInto(car, t);
+        if (FMT_CAT(fm) === 'Domestic') { addInto(dom, t); if (split.has(fm)) return; const L = lg.get(fm), nm = (x.m._tour && x.m._tour.league) || (L && L.size === 1 ? [...L][0] : FMT_NAME(fm)); comps.set(nm, addInto(comps.get(nm) || blank(), t)); }
+        else { addInto(intl, t); fx[fm] = addInto(fx[fm] || blank(), t); }
+      });
       if (p.career) { car.potm = n(p.career.potm); }
       push('career', 'career', 'Career', car, 'stumps');
       push('intl', 'intl', 'International', intl, 'stumps');
-      Object.keys(p.fmt).filter(fm => FMT_CAT(fm) === 'International').sort((a, b) => (INTL_ORDER.indexOf(a) + 1 || 99) - (INTL_ORDER.indexOf(b) + 1 || 99))
-        .forEach(fm => push('fmt:' + fm, 'fmt', FMT_NAME(fm), fromFmt(p.fmt[fm]), 'stumps', { parent: 'intl' }));
+      [...new Set([...Object.keys(p.fmt), ...Object.keys(fx)])].filter(fm => FMT_CAT(fm) === 'International').sort((a, b) => (INTL_ORDER.indexOf(a) + 1 || 99) - (INTL_ORDER.indexOf(b) + 1 || 99))
+        .forEach(fm => push('fmt:' + fm, 'fmt', FMT_NAME(fm), fx[fm] ? addInto(p.fmt[fm] ? fromFmt(p.fmt[fm]) : blank(), fx[fm]) : fromFmt(p.fmt[fm]), 'stumps', { parent: 'intl' }));
       push('dom', 'dom', 'Domestic', dom, 'stumps');
       [...comps.entries()].forEach(([nm, s]) => push('comp:' + nm, 'comp', nm, s, 'stumps', { parent: 'dom' }));
     }
@@ -6404,7 +6420,7 @@ const KIND_NOTE = { team: 'International team · scorecards', tour: 'Internation
 const fmtN = v => v == null ? '–' : (+v).toLocaleString();
 function levelTable(id, scopes) {
   return table(id, [
-    { k: 'l', h: 'Level', l: 1, f: o => `<span style="${o.parent ? 'padding-left:16px;display:inline-block' : 'font-weight:700'}">${esc(o.kind === 'team' ? 'for ' + o.label : o.label)}</span>${o.src === 'scorecards' ? ' <span class="small muted">PDFs</span>' : ''}` },
+    { k: 'l', h: 'Level', l: 1, f: o => `<span style="${o.parent ? 'padding-left:16px;display:inline-block' : 'font-weight:700'}">${esc(o.kind === 'team' ? 'for ' + o.label : o.label)}</span>${o.src === 'scorecards' ? ' <span class="small muted">scorecards</span>' : ''}` },
     { k: 'm', h: 'Mat', f: o => fmtN(o.s.m) }, { k: 'r', h: 'Runs', f: o => `<b>${fmtN(o.s.r)}</b>` },
     { k: 'hs', h: 'HS', f: o => o.s.hs < 0 ? '–' : o.s.hs + (o.s.hsNo ? '*' : '') }, { k: 'av', h: 'Avg', f: o => fx(o.s.inn - o.s.no > 0 ? o.s.r / (o.s.inn - o.s.no) : null) },
     { k: 'sr', h: 'SR', f: o => fx(o.s.b ? o.s.r / o.s.b * 100 : null, 1) }, { k: '5', h: '100/50', f: o => `${o.s.f100}/${o.s.f50}` },
@@ -7877,8 +7893,8 @@ function vPlayer(sl) {
   const careerBlock = c ? `<section class="sec"><div class="sec-head"><h2>All-time career</h2><span class="small muted">From STUMPS, every match played</span></div>
     <div class="kpis"><div><b>${esc(c.runs ?? '–')}</b><span>Runs</span></div><div><b>${esc(c.bavg ?? '–')}</b><span>Batting avg</span></div><div><b>${esc(c.hs ?? '–')}</b><span>Highest score</span></div><div><b>${esc(c.wkts ?? '–')}</b><span>Wickets</span></div><div><b>${esc(c.wavg ?? '–')}</b><span>Bowling avg</span></div><div><b>${esc(c.bb ?? '–')}</b><span>Best figures</span></div><div><b>${esc(c.potm ?? '–')}</b><span>Player of the Match</span></div><div><b>${esc(c.pot ?? '–')}</b><span>Player of the Tournament</span></div></div>
     ${c.teams && c.teams.length ? `<div class="small muted">Teams on STUMPS: ${c.teams.map(esc).join(', ')}</div>` : ''}
-    <h3 style="margin-top:6px">Career by level</h3><p class="small muted" style="margin:0">Career = International + Domestic. International by format; Domestic by competition (STUMPS). Rows marked PDFs come from uploaded scorecards.</p>
-    ${levelTable('plv', LCL.playerScopes(M, p))}</section>
+    <h3 style="margin-top:6px">Career by level</h3><p class="small muted" style="margin:0">Career = International + Domestic. International by format, country and tournament; Domestic by competition. Totals are the STUMPS career figures plus every scorecard added since — they update automatically with each new match.</p>
+    ${levelTable('plv', (() => { const ord = { career: 0, intl: 1, fmt: 2, team: 3, tour: 4, dom: 5, comp: 6 }; return LCL.playerScopes(M, p).map((o, i) => [o, i]).sort((a, b) => (ord[a[0].kind] ?? 9) - (ord[b[0].kind] ?? 9) || a[1] - b[1]).map(x => x[0]); })())}</section>
     <section class="sec"><div class="sec-head"><h2>Milestones</h2><a href="#milestones">All milestone clubs →</a></div>${milestoneTable(p)}</section>` : '';
   const byFmt = careerRows(p, x => x.m._cat + x.m.format, x => `${x.m._cat} ${x.m.format}`);
   const byTour = careerRows(p, x => x.m._tour.key, x => `<a class="plink" href="#t-${x.m._tour.key}">${esc(x.m._tour.name)}</a>`);
