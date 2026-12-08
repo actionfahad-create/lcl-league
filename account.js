@@ -1445,7 +1445,7 @@ VIEWS.board = async () => {
   const coinsSec = cb && cb.length ? `<section class="sec glass"><h3>🪙 Gold coins</h3><p>Most gold coins right now</p><table class="t4-board"><thead><tr><th>#</th><th>Member</th><th>Coins</th></tr></thead><tbody>${cb.map((r, i) => `<tr class="${r.is_me ? 'me' : ''}"><td>${i + 1}</td><td class="nmc">${mq(r.name)}${r.is_me ? ' <span class="chip">You</span>' : ''}</td><td><b>🪙 ${c4(r.coins)}</b></td></tr>`).join('')}</tbody></table></section>` : '';
   return hero('Leaderboard · ' + esc(G.feed.season), `${played} S09 scorecard${played === 1 ? '' : 's'} on the website${meP >= 0 ? ` · You’re <b style="color:var(--gold)">#${meP + 1}</b> in predictions` : ''}${meF >= 0 ? ` and <b style="color:var(--gold)">#${meF + 1}</b> in fantasy` : ''}`) +
     `<div class="grid"><section class="sec glass"><h3>🎯 Predictions</h3><p>Season points from match predictions</p>${table(pred, 'Points')}</section>
-     <section class="sec glass"><h3>⭐ Fantasy</h3><p>Season points from match fantasy teams</p>${table(fan, 'Points')}</section>${coinsSec}</div>${seasonPrizeHtml(fan)}${resSec}
+     <section class="sec glass"><h3>⭐ Fantasy</h3><p>Season points from match fantasy teams</p>${table(fan, 'Points')}</section>${coinsSec}</div>${seasonPrizeHtml(pred)}${resSec}
      <p class="faint small" style="text-align:center">Members are shown by first name. Picks become visible to others once a match starts. Points update when the website adds each scorecard.</p>`;
 };
 
@@ -1456,8 +1456,8 @@ function seasonShares(n) { const t = n * (n + 1) / 2; return Array.from({ length
 function seasonPrizeHtml(fan, pool) {
   const amt = pool ? +pool.amount : 200; if (!fan || !fan.length) return '';
   const sh = seasonShares(fan.length);
-  return `<section class="sec glass"><h3>🏆 Season prize pool · 🪙${c4(amt)}</h3><p>Paid after the Season 09 final by the final <b>fantasy</b> leaderboard. With ${fan.length} members, last place gets 1 share, the next 2 shares … 1st gets ${fan.length} shares (total ${fan.length * (fan.length + 1) / 2}). Projection from today’s table:</p>
-    <table class="t4-board"><thead><tr><th>#</th><th>Member</th><th>Points</th><th>Share</th><th>Coins</th></tr></thead><tbody>${fan.map((r, i) => `<tr class="${r.me ? 'me' : ''}"><td>${i + 1}</td><td class="nmc">${mq(r.name)}${r.me ? ' <span class="chip">You</span>' : ''}</td><td>${Math.round(r.pts * 10) / 10}</td><td>${(sh[i] * 100).toFixed(2)}%</td><td><b>🪙 ${c4(Math.floor(amt * sh[i] * 1e4) / 1e4)}</b></td></tr>`).join('')}</tbody></table></section>`;
+  return `<section class="sec glass"><h3>🏆 Season prize pool · 🪙${c4(amt)}</h3><p>Paid after the Season 09 final by the final <b>predictions</b> leaderboard. With ${fan.length} members, last place gets 1 share, the next 2 shares … 1st gets ${fan.length} shares (total ${fan.length * (fan.length + 1) / 2}). Projection from today’s table:</p>
+    <table class="t4-board"><thead><tr><th>#</th><th>Member</th><th>Points</th><th>Share</th><th>Coins</th></tr></thead><tbody>${fan.map((r, i) => `<tr class="${r.me ? 'me' : ''}"><td>${i + 1}</td><td class="nmc">${mq(r.name)}${r.me ? ' <span class="chip">You</span>' : ''}</td><td>${Math.round(r.pts * 10) / 10}</td><td>${(sh[i] * 100).toFixed(2)}%</td><td style="white-space:nowrap"><b>🪙${c4(Math.floor(amt * sh[i] * 1e4) / 1e4)}</b></td></tr>`).join('')}</tbody></table></section>`;
 }
 function poolCard(p, admin) {
   const [ic, st] = POOL_ST[p.status] || ['', p.status], amt = +p.amount, ent = +p.entries || 0, me = +p.my_entries || 0;
@@ -1474,7 +1474,7 @@ function poolCard(p, admin) {
 VIEWS.rewards = async () => {
   const admin = S.profile.role === 'admin';
   const [pools, feed, act, lg, w] = await Promise.all([api.rewards().catch(() => null), api.rewardFeed().catch(() => []), api.activity().catch(() => null), api.coinLog().catch(() => []), refreshWallet(false)]);
-  let fanBoard = null; try { await gamesState(true); fanBoard = seasonTotals().fan; } catch (_) { }
+  let fanBoard = null; try { await gamesState(true); fanBoard = seasonTotals().pred; } catch (_) { }
   const mn = mineNow(w);
   const mineSec = w ? `<section class="sec glass rw-mine"><h3>⛏ Gold mining</h3>${mn ? `<div class="rw-mn"><div class="rw-mv"><b data-mine>${c4(mn.got)}</b><span>/ ${c4(mn.cap)}</span></div><div class="rw-bar"><i data-bonusbar style="width:${(mn.got / mn.cap * 100).toFixed(2)}%"></i></div>
       <div class="rw-ms"><span>Rate <b>+${c4(mn.rate)}</b> / hour</span><span data-mine-next></span></div><button type="button" class="btn gold" data-act="claim">…</button>
@@ -1622,7 +1622,7 @@ async function gamesClick(act, el, v) {
   if (act === 'noticeadd') { const r = await modal(`<h4>New notification</h4><label class="fld"><span>Title</span><input name="t" maxlength="120"></label><label class="fld"><span>Message</span><textarea name="b" rows="5" maxlength="2000"></textarea></label><label class="fld"><span>Show until (optional)</span><input name="e" type="datetime-local"></label><div class="row"><button class="btn" data-v="">Cancel</button><button class="btn gold" data-v="1">Publish</button></div>`, { collect: m => ({ t: $('[name=t]', m).value, b: $('[name=b]', m).value, e: $('[name=e]', m).value }) });
     if (r && r.v && r.t && r.b) { try { await api.noticeAdd('update', r.t, r.b, r.e ? new Date(r.e).toISOString() : null); toast('Notification published ✓', 'ok'); } catch (e) { toast(e.message, 'err'); } } return true; }
   if (act === 'payseason') { const ids = (el.dataset.u || '').split(',').filter(Boolean); if (!ids.length) return true;
-    if (!await confirmBox('Pay season prizes now?', `This pays the ${c4(el.dataset.a)} coin season pool to ${ids.length} members by their current fantasy leaderboard rank. It can only be done once.`, 'Pay now')) return true;
+    if (!await confirmBox('Pay season prizes now?', `This pays the ${c4(el.dataset.a)} coin season pool to ${ids.length} members by their current predictions leaderboard rank. It can only be done once.`, 'Pay now')) return true;
     try { const n = await api.paySeason(v, ids); toast(`Paid ${n} members ✓`, 'ok'); showTab(); } catch (e) { toast(e.message, 'err'); } return true; }
   if (act === 'survey') { await openSurvey(); return true; }
   if (act === 'surveyres') { await surveyResults(); return true; }
