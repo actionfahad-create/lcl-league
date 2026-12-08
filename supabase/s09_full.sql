@@ -1,5 +1,5 @@
 -- LCL battle rules from 6 Dec. Safe to run again.
--- 1) Every battle and private challenge must be FULL (2/2, 3/3, 5/5, 10/10). If not full when the match is settled,
+-- 1) (superseded by s09_upgrade.sql) Every battle and private challenge must be FULL (2/2, 3/3, 5/5, 10/10). If not full when the match is settled,
 --    it is cancelled and every entry is refunded.
 -- 3) Leave one chosen team from a battle (or all of them); each entry is refunded.
 -- 2) You can put more than one of your teams in the same battle (max 4, and always leaving at least one spot for
@@ -99,37 +99,5 @@ begin
   return f.fee * k;
 end $$;
 
-create or replace function public.settle_core(p_match text, p_points jsonb) returns int
-language plpgsql security definer set search_path = public as $$
-declare f public.fantasy_contests; n int := 0; r record;
-begin
-  for f in select * from public.fantasy_contests where match_id = p_match and settled_at is null for update loop
-    if (select count(*) from public.fantasy_contest_entries where contest_id = f.id) < (
-       case when f.size = 100 then 1
-            when (select starts_at from public.prediction_matches where match_id = p_match) >= timestamptz '2026-12-06 00:00+05:30' then f.size
-            else least(f.size, 3) end) then   -- from 6 Dec a battle must be full, otherwise it is cancelled and refunded
-      if f.fee > 0 then for r in select user_id from public.fantasy_contest_entries where contest_id = f.id loop
-        perform public.coin_move(r.user_id, f.fee, 'refund', f.id);
-      end loop; end if;
-    elsif f.size = 2 and (select count(distinct coalesce(public.fm_score(t.players, t.subs, t.captain, t.vice, p_points), 0))
-                          from public.fantasy_contest_entries e left join public.fantasy_match_teams t on t.match_id = f.match_id and t.user_id = e.user_id and t.team_no = e.team_no
-                          where e.contest_id = f.id) = 1 then
-      for r in select user_id from public.fantasy_contest_entries where contest_id = f.id loop
-        perform public.coin_move(r.user_id, f.fee, 'refund', f.id);   -- 2-player tie: both get their entry back
-      end loop;
-    elsif public.fc_prize2(f.size, f.fee) > 0 then
-      for r in with sc as (
-          select e.user_id, coalesce(public.fm_score(t.players, t.subs, t.captain, t.vice, p_points), 0) pts
-          from public.fantasy_contest_entries e
-          left join public.fantasy_match_teams t on t.match_id = f.match_id and t.user_id = e.user_id and t.team_no = e.team_no
-          where e.contest_id = f.id)
-        select distinct user_id from sc where pts = (select max(pts) from sc) loop
-        perform public.coin_move(r.user_id, public.fc_prize2(f.size, f.fee), 'win', f.id);
-      end loop;
-    end if;
-    update public.fantasy_contests set settled_at = now() where id = f.id; n := n + 1;
-  end loop;
-  return n;
-end $$;
-revoke all on function public.settle_core(text, jsonb) from public, anon, authenticated;
+-- (payout rules live in s09_upgrade.sql: old rules up to 8 Dec, flex prizes from 9 Dec)
 grant execute on function public.join_contest(text, int, int, int), public.join_challenge(text, int), public.switch_contest_team(bigint, int), public.leave_contest(bigint, int) to authenticated;
