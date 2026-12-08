@@ -297,7 +297,7 @@ begin
 end $$;
 
 -- ───────────────────────── 5. flexible contests ─────────────────────────
--- From 6 Dec: a battle is played with whoever joined (needs at least 2 different fans; otherwise refunded).
+-- From 9 Dec matches (8 Dec and earlier keep the old rules): a battle is played with whoever joined (needs at least 2 different fans; otherwise refunded).
 -- Prize pool = 75% of all entries. Top half of the teams are paid (2→1, 3→1, 4→2, 5→2, 6→3 … 10→5),
 -- shares fall evenly: with k paid places, place i gets (k−i+1) parts of k(k+1)/2. Tied teams split their places.
 create or replace function public.fc_payout(n int, fee numeric) returns numeric[] language sql immutable as $$
@@ -311,7 +311,7 @@ begin
   for f in select * from public.fantasy_contests where match_id = p_match and settled_at is null for update loop
     select count(*), count(distinct user_id) into ne, nf from public.fantasy_contest_entries where contest_id = f.id;
     flex := f.size <> 100 and coalesce(f.fee, 0) > 0
-            and (select starts_at from public.prediction_matches where match_id = p_match) >= timestamptz '2026-12-06 00:00+05:30';
+            and (select starts_at from public.prediction_matches where match_id = p_match) >= timestamptz '2026-12-09 00:00+05:30';   -- new prizes from 9 Dec matches
     if flex then
       if nf < 2 then
         for r in select user_id from public.fantasy_contest_entries where contest_id = f.id loop
@@ -331,9 +331,18 @@ begin
           pos := pos + grp.c;
         end loop;
       end if;
-    elsif ne < (case when f.size = 100 then 1 else least(f.size, 3) end) then
+    -- matches before 9 Dec keep the old rules: from 6 Dec a battle must be full (else refunded), 2-player tie refunds both,
+    -- winner gets 2× / 3× / 5× (1.5× in 2-player); before 6 Dec at least 3 players
+    elsif ne < (case when f.size = 100 then 1
+                     when (select starts_at from public.prediction_matches where match_id = p_match) >= timestamptz '2026-12-06 00:00+05:30' then f.size
+                     else least(f.size, 3) end) then
       if f.fee > 0 then for r in select user_id from public.fantasy_contest_entries where contest_id = f.id loop
         perform public.coin_move(r.user_id, f.fee, 'refund', f.id); end loop; end if;
+    elsif f.size = 2 and (select count(distinct coalesce(public.fm_score(t.players, t.subs, t.captain, t.vice, p_points), 0))
+                          from public.fantasy_contest_entries e left join public.fantasy_match_teams t on t.match_id = f.match_id and t.user_id = e.user_id and t.team_no = e.team_no
+                          where e.contest_id = f.id) = 1 then
+      for r in select user_id from public.fantasy_contest_entries where contest_id = f.id loop
+        perform public.coin_move(r.user_id, f.fee, 'refund', f.id); end loop;
     elsif public.fc_prize2(f.size, f.fee) > 0 then
       for r in with sc as (
           select e.user_id, coalesce(public.fm_score(t.players, t.subs, t.captain, t.vice, p_points), 0) pts
@@ -375,7 +384,7 @@ begin
         for al in select key, value #>> '{}' v from jsonb_each(coalesce(feed -> 'aliases', '{}')) loop
           if side ? al.v and not side ? al.key then side := side || jsonb_build_object(al.key, side -> al.v); end if;
         end loop;
-        pts := pts || jsonb_build_object('_side', side);
+        if (r ->> 'date') >= '2026-12-09' then pts := pts || jsonb_build_object('_side', side); end if;   -- team-specific subs from 9 Dec
         for mid in select jsonb_array_elements_text(coalesce(r -> 'ids', '[]')) loop
           if exists (select 1 from public.fantasy_contests f join public.prediction_matches m on m.match_id = f.match_id
                      where f.match_id = mid and f.settled_at is null and now() >= m.starts_at) then
@@ -446,7 +455,7 @@ create table if not exists public.lcl_notice_reads (
 alter table public.lcl_notice_reads enable row level security;
 insert into public.lcl_notices (kind, title, body, starts_at)
 select * from (values
- ('update', '🚀 LCL Season 09 Major Updates', E'✅ New Gold Mining System — 0.2083 gold every hour, store up to 10.0000\n✅ Birthday & Anniversary Reward Pools — 50.0000 gold shared by everyone who logs in that day\n✅ Compensation Reward — 100.0000 gold for the delayed 5, 6 and 7 Dec results\n✅ Season Leaderboard Prizes — 200.0000 gold after the final\n✅ Fantasy Flex Contests — battles play with whoever joined (min 2 fans)\n✅ Dynamic Prize Pools — 75% of entries, top half of teams paid\n✅ Team-specific substitutes\n✅ Prediction Transparency — everyone''s picks visible after the lock\n✅ Christmas (50.0000) & New Year (30.0000) Rewards\n✅ Survey Program 12–21 Dec', '2026-12-08 21:30+05:30'::timestamptz),
+ ('update', '🚀 LCL Season 09 Major Updates', E'✅ New Gold Mining System — 0.2083 gold every hour, store up to 10.0000\n✅ Birthday & Anniversary Reward Pools — 50.0000 gold shared by everyone who logs in that day\n✅ Compensation Reward — 100.0000 gold for the delayed 5, 6 and 7 Dec results\n✅ Season Leaderboard Prizes — 200.0000 gold after the final\n✅ Fantasy Flex Contests — from the 9 Dec matches, battles play with whoever joined (min 2 fans)\n✅ Dynamic Prize Pools — 75% of entries, top half of teams paid (from 9 Dec)\n✅ Team-specific substitutes (from 9 Dec)\n✅ Prediction Transparency — everyone''s picks visible after the lock\n✅ Christmas (50.0000) & New Year (30.0000) Rewards\n✅ Survey Program 12–21 Dec', '2026-12-08 21:30+05:30'::timestamptz),
  ('reward', '⚠️ LCL Community Compensation Reward', E'Due to delayed result updates on 5, 6 and 7 Dec, a reward pool of 100.0000 gold coins is shared.\nEvery day you logged in on 5, 6 or 7 Dec counts as one entry. Your share is added automatically — see Rewards for the maths.', '2026-12-08 21:30+05:30'::timestamptz)
 ) v(kind, title, body, starts_at)
 where not exists (select 1 from public.lcl_notices);
