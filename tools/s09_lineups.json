@@ -1,26 +1,278 @@
-{"lineups": [
- {"date":"2026-12-07","team":"MI","players":["suhail","nandhu","fadu","kiran kk","draco","gowrinadh","abhijith"]},
- {"date":"2026-12-07","team":"PBKS","players":["fasal","shibili ameen","sanjay","rahul","thebseer","churami"]},
- {"date":"2026-12-07","team":"GT","players":["nizam","mohammed jaseel","jasim","jishnu jm 10","sanal lcl","mashood lcl"]},
- {"date":"2026-12-07","team":"SRH","players":["mushfik lcl","ashin","shabi lcl","jabir","abhilash","mowglee"]},
- {"date":"2026-12-06","team":"KKR","players":["gokul","shan","sajith sv","anson","neethish","john"]},
- {"date":"2026-12-06","team":"DC","players":["vishnu leo","rafi","sherwin t jacob","althaf","jesin","ashwin"]},
- {"date":"2026-12-06","team":"RCB","players":["bibin benny","sreeraj","alex p kurian","adrash andru","huzain","emil","aji p jose"]},
- {"date":"2026-12-06","team":"RR","players":["subin lcl","sreerag lcl","muhammad ali","binshad","fahad lcl","mishalu vk","anas"]},
- {"date":"2026-12-05","team":"SRH","players":["mushfik lcl","shabi lcl","albin lcl","mowglee","jabir","ashin"]},
- {"date":"2026-12-05","team":"LSG","players":["ashiq","safreen","harishankar","arif ag7","aswin biju","irfan lcl"]},
- {"date":"2026-12-05","team":"GT","players":["jasim","nizam","aakash","sanal lcl","mashood lcl","jishnu jm 10"]},
- {"date":"2026-12-05","team":"CSK","players":["vipin","shaafi","aslam","fadil","subaidha","rahfan"]}
-],
-"same_person": {
- "CSK": [["shaafi","shafi"],["subaidha","subi"]],
- "DC": [["ashwin","aswin k kumar"]],
- "GT": [["mohammed jaseel","jaseel"]],
- "KKR": [["john","johns"]],
- "LSG": [["harishankar","harisankar"],["safreen","muhammed safreen"]],
- "MI": [["gowrinadh","gourinath"]],
- "PBKS": [["shibili ameen","muhammed shibili"],["thoufeeq","thoufee"]],
- "RR": [["binshad","binshu"],["muhammad ali","muhammed ali n m"]],
- "RCB": [["adrash andru","adharsh"]],
- "SRH": [["sree raj lcl","sreeraj"]]
-}}
+{
+ "lineups": [
+  {
+   "date": "2026-12-08",
+   "team": "CSK",
+   "players": [
+    "vipin",
+    "subaidha",
+    "nezar",
+    "shaafi",
+    "aslam",
+    "akhil joy"
+   ]
+  },
+  {
+   "date": "2026-12-08",
+   "team": "RCB",
+   "players": [
+    "aji p jose",
+    "sreeraj",
+    "shiyas noushad",
+    "adrash andru",
+    "huzain",
+    "alex p kurian",
+    "anzar"
+   ]
+  },
+  {
+   "date": "2026-12-08",
+   "team": "LSG",
+   "players": [
+    "safreen",
+    "irfan lcl",
+    "harishankar",
+    "shoukath ali lcl",
+    "arif ag7",
+    "ashiq"
+   ]
+  },
+  {
+   "date": "2026-12-08",
+   "team": "KKR",
+   "players": [
+    "gokul",
+    "sajith sv",
+    "anson",
+    "john",
+    "arshu",
+    "shan"
+   ]
+  },
+  {
+   "date": "2026-12-07",
+   "team": "MI",
+   "players": [
+    "suhail",
+    "nandhu",
+    "fadu",
+    "kiran kk",
+    "draco",
+    "gowrinadh",
+    "abhijith"
+   ]
+  },
+  {
+   "date": "2026-12-07",
+   "team": "PBKS",
+   "players": [
+    "fasal",
+    "shibili ameen",
+    "sanjay",
+    "rahul",
+    "thebseer",
+    "churami"
+   ]
+  },
+  {
+   "date": "2026-12-07",
+   "team": "GT",
+   "players": [
+    "nizam",
+    "mohammed jaseel",
+    "jasim",
+    "jishnu jm 10",
+    "sanal lcl",
+    "mashood lcl"
+   ]
+  },
+  {
+   "date": "2026-12-07",
+   "team": "SRH",
+   "players": [
+    "mushfik lcl",
+    "ashin",
+    "shabi lcl",
+    "jabir",
+    "abhilash",
+    "mowglee"
+   ]
+  },
+  {
+   "date": "2026-12-06",
+   "team": "KKR",
+   "players": [
+    "gokul",
+    "shan",
+    "sajith sv",
+    "anson",
+    "neethish",
+    "john"
+   ]
+  },
+  {
+   "date": "2026-12-06",
+   "team": "DC",
+   "players": [
+    "vishnu leo",
+    "rafi",
+    "sherwin t jacob",
+    "althaf",
+    "jesin",
+    "ashwin"
+   ]
+  },
+  {
+   "date": "2026-12-06",
+   "team": "RCB",
+   "players": [
+    "bibin benny",
+    "sreeraj",
+    "alex p kurian",
+    "adrash andru",
+    "huzain",
+    "emil",
+    "aji p jose"
+   ]
+  },
+  {
+   "date": "2026-12-06",
+   "team": "RR",
+   "players": [
+    "subin lcl",
+    "sreerag lcl",
+    "muhammad ali",
+    "binshad",
+    "fahad lcl",
+    "mishalu vk",
+    "anas"
+   ]
+  },
+  {
+   "date": "2026-12-05",
+   "team": "SRH",
+   "players": [
+    "mushfik lcl",
+    "shabi lcl",
+    "albin lcl",
+    "mowglee",
+    "jabir",
+    "ashin"
+   ]
+  },
+  {
+   "date": "2026-12-05",
+   "team": "LSG",
+   "players": [
+    "ashiq",
+    "safreen",
+    "harishankar",
+    "arif ag7",
+    "aswin biju",
+    "irfan lcl"
+   ]
+  },
+  {
+   "date": "2026-12-05",
+   "team": "GT",
+   "players": [
+    "jasim",
+    "nizam",
+    "aakash",
+    "sanal lcl",
+    "mashood lcl",
+    "jishnu jm 10"
+   ]
+  },
+  {
+   "date": "2026-12-05",
+   "team": "CSK",
+   "players": [
+    "vipin",
+    "shaafi",
+    "aslam",
+    "fadil",
+    "subaidha",
+    "rahfan"
+   ]
+  }
+ ],
+ "same_person": {
+  "CSK": [
+   [
+    "shaafi",
+    "shafi"
+   ],
+   [
+    "subaidha",
+    "subi"
+   ]
+  ],
+  "DC": [
+   [
+    "ashwin",
+    "aswin k kumar"
+   ]
+  ],
+  "GT": [
+   [
+    "mohammed jaseel",
+    "jaseel"
+   ]
+  ],
+  "KKR": [
+   [
+    "john",
+    "johns"
+   ]
+  ],
+  "LSG": [
+   [
+    "harishankar",
+    "harisankar"
+   ],
+   [
+    "safreen",
+    "muhammed safreen"
+   ]
+  ],
+  "MI": [
+   [
+    "gowrinadh",
+    "gourinath"
+   ]
+  ],
+  "PBKS": [
+   [
+    "shibili ameen",
+    "muhammed shibili"
+   ],
+   [
+    "thoufeeq",
+    "thoufee"
+   ]
+  ],
+  "RR": [
+   [
+    "binshad",
+    "binshu"
+   ],
+   [
+    "muhammad ali",
+    "muhammed ali n m"
+   ]
+  ],
+  "RCB": [
+   [
+    "adrash andru",
+    "adharsh"
+   ]
+  ],
+  "SRH": [
+   [
+    "sree raj lcl",
+    "sreeraj"
+   ]
+  ]
+ }
+}
