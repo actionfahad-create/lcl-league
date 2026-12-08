@@ -1,5 +1,2 @@
-{"from": "2026-12-08T20:30:00+05:30", "to": "2026-12-08T21:30:00+05:30",
- "title": "⚙️ Scheduled Maintenance",
- "message": "Today 8:30 PM IST to 9:30 PM IST. The website is being upgraded with new features, reward systems and fantasy updates. Thank you for your patience.",
- "message_ml": "ഇന്ന് രാത്രി 8:30 മുതൽ 9:30 വരെ (IST) വെബ്‌സൈറ്റ് അപ്ഗ്രേഡ് നടക്കുന്നു — പുതിയ ഫീച്ചറുകൾ, റിവാർഡുകൾ, ഫാന്റസി അപ്ഡേറ്റുകൾ. ക്ഷമയ്ക്ക് നന്ദി!",
- "notice_hours": 24}
+{"from": "2026-12-08T20:30:00+05:30", "to": "2026-12-08T20:30:00+05:30", "cancelled": true,
+ "title": "", "message": "", "message_ml": "", "notice_hours": 0}

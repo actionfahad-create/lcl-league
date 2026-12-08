@@ -14,7 +14,7 @@
   function tick() {
     if (!cfg) return;
     const now = Date.now(), a = Date.parse(cfg.from), b = Date.parse(cfg.to);
-    if (!(a && b) || now >= b) { if (ov) { ov.remove(); ov = null; location.reload(); } if (bar) { bar.remove(); bar = null; } return; }
+    if (!(a && b) || now >= b || cfg.cancelled) { if (ov) { ov.remove(); ov = null; location.reload(); } if (bar) { bar.remove(); bar = null; } return; }
     if (now >= a && !bypass) {
       if (!ov) { ov = document.createElement('div'); ov.className = 'lclm-ov'; ov.innerHTML = `<div class="lclm-box"><div class="lclm-ic">🛠️</div><h2></h2><p class="m1"></p><p class="m2"></p><div class="lclm-cd"><small>BACK IN</small><span></span></div></div>`;
         ov.querySelector('h2').textContent = cfg.title || 'Website maintenance'; ov.querySelector('.m1').textContent = cfg.message || ''; ov.querySelector('.m2').textContent = cfg.message_ml || '';
