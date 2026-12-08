@@ -420,3 +420,45 @@ nav.tabs{background:rgba(6,14,36,.97);-webkit-backdrop-filter:blur(12px);backdro
 .ct-lr .btn.sm{flex:none;white-space:nowrap}
 
 .ct-wait .ct-why{display:block;font-size:10.5px;font-weight:600;opacity:.75;margin-top:1px}
+
+/* ===== S09 upgrade: bell, ticker, rewards, notices, coin rain ===== */
+.bell{position:relative;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:999px;width:40px;height:40px;font-size:18px;cursor:pointer;flex:none}
+.bell i{position:absolute;top:-4px;right:-4px;min-width:18px;height:18px;border-radius:999px;background:#ef4444;color:#fff;font:800 11px/18px system-ui,sans-serif;font-style:normal;padding:0 4px;box-shadow:0 0 0 2px #0b1230}
+.ticker{overflow:hidden;white-space:nowrap;background:linear-gradient(90deg,rgba(245,197,66,.12),rgba(245,197,66,.04));border-top:1px solid rgba(245,197,66,.25);border-bottom:1px solid rgba(245,197,66,.25);font-size:13px}
+.ticker .tk-in{display:inline-block;padding:7px 0;animation:tk 40s linear infinite}
+.ticker .tk-in span{margin:0 26px;color:#e5e9f7}.ticker .tk-in b{color:#f5c542}
+@keyframes tk{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+@media (prefers-reduced-motion:reduce){.ticker .tk-in{animation:none}}
+.rw-pool{border:1px solid rgba(245,197,66,.22);background:linear-gradient(160deg,rgba(245,197,66,.07),rgba(255,255,255,.02));border-radius:16px;padding:12px 14px;margin:10px 0;box-shadow:0 0 24px rgba(245,197,66,.06)}
+.rw-pool.off{opacity:.55}
+.rw-h{display:flex;justify-content:space-between;gap:10px;align-items:center}.rw-h b{font-size:15px}
+.rw-amt{font-weight:900;color:#f5c542;font-size:16px;text-shadow:0 0 14px rgba(245,197,66,.45);white-space:nowrap}
+.rw-st{font-size:12.5px;color:#b9c3e6;margin-top:4px}.rw-st b{color:#fff}
+.rw-m{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px;font-size:12.5px;margin-top:8px;color:#c9d3f5}
+.rw-f{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap}
+.rw-got{font-weight:800;color:#86efac;font-size:13px}
+.rw-mine .rw-mv{display:flex;align-items:baseline;gap:6px}.rw-mine .rw-mv b{font-size:34px;font-weight:900;color:#f5c542;text-shadow:0 0 18px rgba(245,197,66,.5)}
+.rw-bar{height:12px;border-radius:999px;background:rgba(255,255,255,.08);overflow:hidden;margin:10px 0}
+.rw-bar i{display:block;height:100%;background:linear-gradient(90deg,#b8860b,#f5c542,#fff3b0);background-size:200% 100%;animation:rwg 2.4s linear infinite;transition:width .6s}
+@keyframes rwg{from{background-position:0 0}to{background-position:200% 0}}
+.rw-ms{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;font-size:12.5px;color:#c9d3f5;margin-bottom:10px}
+.rw-stats{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}.rw-stats div{background:rgba(255,255,255,.04);border-radius:14px;padding:10px;text-align:center}
+.rw-stats b{display:block;font-size:20px;color:#f5c542}.rw-stats span{font-size:11.5px;color:#9aa6cf}
+.ntc{max-height:80vh;overflow:auto}.ntc-i{border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:10px 12px;margin:8px 0}.ntc-i.new{border-color:rgba(245,197,66,.5)}
+.ntc-b{font-size:13.5px;line-height:1.5;margin:6px 0;color:#dbe2fb}.ntc-btns{flex-wrap:wrap;gap:6px}.ntc-btns .btn{flex:1 1 45%}
+.sv .sv-r{display:flex;justify-content:space-between;align-items:center;gap:10px}.sv .sv-r select{width:80px}
+.coinrain{position:fixed;inset:0;pointer-events:none;z-index:9999;overflow:hidden}
+.coinrain i{position:absolute;top:-40px;font-size:26px;font-style:normal;animation:crain linear forwards;filter:drop-shadow(0 0 6px rgba(245,197,66,.8))}
+@keyframes crain{to{transform:translateY(110vh) rotate(540deg);opacity:.2}}
+.coinchip.ready{box-shadow:0 0 0 2px #f5c542,0 0 22px rgba(245,197,66,.55)}
+
+@media (max-width:480px){.top .logo b{display:none}.top{gap:6px}.bell{width:34px;height:34px;font-size:15px}}
+
+/* full member names: long names glide right to left so the whole name can be read */
+.mq{display:inline-block;max-width:100%;overflow:hidden;white-space:nowrap;vertical-align:bottom}
+.mq>span{display:inline-block}
+.mq.run>span{animation:mqm var(--t,7s) ease-in-out infinite}
+@keyframes mqm{0%,18%{transform:translateX(0)}48%,68%{transform:translateX(var(--d))}96%,100%{transform:translateX(0)}}
+@media (prefers-reduced-motion:reduce){.mq.run>span{animation:none}.mq{white-space:normal}}
+.t4-board td.nmc{white-space:nowrap}.t4-board td.nmc .mq{max-width:min(34vw,260px)}
+.t4-board td.nmc .chip{margin-left:4px}

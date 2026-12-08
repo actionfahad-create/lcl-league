@@ -7163,7 +7163,8 @@ function celHtml() {
   const nm = x => `<b>${esc(x.n)}</b>${CEL_FLAG[x.tm] ? ' ' + CEL_FLAG[x.tm] : ''}`, list = xs => xs.length < 2 ? nm(xs[0]) : xs.slice(0, -1).map(nm).join(', ') + ' & ' + nm(xs[xs.length - 1]);
   return `<section class="cel" role="note"><div class="cel-conf" aria-hidden="true">${'<i></i>'.repeat(14)}</div><p class="cel-date">📅 ${label}</p>
     ${b.length ? `<div class="cel-c"><p class="cel-h">🎂 Happy Birthday to ${list(b)}!</p><p>Wishing you a fantastic year ahead — full of big runs, sharp wickets and many happy moments on and off the field. The whole LCL family is celebrating with you today. Have a wonderful day! 🎉</p></div>` : ''}
-    ${a.length ? `<div class="cel-c"><p class="cel-h">💍 Happy Wedding Anniversary to ${list(a)}!</p><p>Wishing you a lifetime of love, laughter and the best partnership — just like a perfect batting pair at the crease. Warm wishes from the entire LCL family. 💐</p></div>` : ''}</section>`;
+    ${a.length ? `<div class="cel-c"><p class="cel-h">💍 Happy Wedding Anniversary to ${list(a)}!</p><p>Wishing you a lifetime of love, laughter and the best partnership — just like a perfect batting pair at the crease. Warm wishes from the entire LCL family. 💐</p></div>` : ''}
+    <p class="cel-date" style="margin-top:8px">🎁 Celebration reward pool: <b>50.0000 gold coins</b> shared tomorrow by everyone who logs in to their <a href="account" style="color:inherit;text-decoration:underline">LCL account</a> today.</p></section>`;
 }
 
 // ---------- LCL Black Day: every 22 August (India date) the whole site becomes the Ajmal memorial; no matches are scheduled that day ----------
