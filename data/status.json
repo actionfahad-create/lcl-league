@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-05T16:28:15.000Z",
+ "updated": "2026-12-08T07:57:40.000Z",
  "fixtures": [
   {
    "id": "s-2026-11-05-indiaa-irelandd",
@@ -1379,6 +1379,42 @@
     "SUNRISERS HYDERABAD",
     "LUCKNOW SUPER GAINTS"
    ]
+  },
+  {
+   "id": "hvbi6978",
+   "date": "2026-12-06T19:30",
+   "tournament": "LCL S09",
+   "teams": [
+    "ROYAL CHALLENGERS BANGALORE",
+    "RAJASTHAN ROYALS"
+   ]
+  },
+  {
+   "id": "sbko4768",
+   "date": "2026-12-06T20:30",
+   "tournament": "LCL S09",
+   "teams": [
+    "KOLKATA KNIGHT RIDERS",
+    "DELHI CAPITALS"
+   ]
+  },
+  {
+   "id": "qsqd3032",
+   "date": "2026-12-07T19:30",
+   "tournament": "LCL S09",
+   "teams": [
+    "SUNRISERS HYDERABAD",
+    "GUJARAT TITANS"
+   ]
+  },
+  {
+   "id": "ejbe7570",
+   "date": "2026-12-07T20:30",
+   "tournament": "LCL S09",
+   "teams": [
+    "PUNJAB KINGS",
+    "MUMBAI INDIANS"
+   ]
   }
  ],
  "home": {
@@ -1387,28 +1423,44 @@
   "q": 4,
   "table": [
    {
-    "name": "Gujarat Titans",
-    "code": "GT",
+    "name": "Delhi Capitals",
+    "code": "DC",
     "p": 3,
     "w": 3,
     "pts": 6,
-    "nrr": 6.837
+    "nrr": 8.883
    },
    {
-    "name": "Delhi Capitals",
-    "code": "DC",
-    "p": 2,
+    "name": "Sunrisers Hyderabad",
+    "code": "SH",
+    "p": 4,
+    "w": 3,
+    "pts": 6,
+    "nrr": 2.212
+   },
+   {
+    "name": "Gujarat Titans",
+    "code": "GT",
+    "p": 4,
+    "w": 3,
+    "pts": 6,
+    "nrr": 1.644
+   },
+   {
+    "name": "Mumbai Indians",
+    "code": "MI",
+    "p": 3,
     "w": 2,
     "pts": 4,
-    "nrr": 14.982
+    "nrr": 3.919
    },
    {
     "name": "Kolkata Knight Riders",
     "code": "KKR",
-    "p": 2,
+    "p": 3,
     "w": 2,
     "pts": 4,
-    "nrr": 4.904
+    "nrr": 2.355
    },
    {
     "name": "Lucknow Super Giants",
@@ -1419,28 +1471,12 @@
     "nrr": 1.556
    },
    {
-    "name": "Sunrisers Hyderabad",
-    "code": "SH",
+    "name": "Royal Challengers Bangalore",
+    "code": "RCB",
     "p": 3,
-    "w": 2,
-    "pts": 4,
-    "nrr": -0.169
-   },
-   {
-    "name": "Mumbai Indians",
-    "code": "MI",
-    "p": 2,
     "w": 1,
     "pts": 2,
-    "nrr": 1.235
-   },
-   {
-    "name": "Rajasthan Royals",
-    "code": "RR",
-    "p": 2,
-    "w": 0,
-    "pts": 0,
-    "nrr": -4.9
+    "nrr": -2.199
    },
    {
     "name": "Chennai Super Kings",
@@ -1451,20 +1487,20 @@
     "nrr": -5.076
    },
    {
-    "name": "Punjab Kings",
-    "code": "PK",
-    "p": 2,
+    "name": "Rajasthan Royals",
+    "code": "RR",
+    "p": 3,
     "w": 0,
     "pts": 0,
-    "nrr": -6.47
+    "nrr": -5.641
    },
    {
-    "name": "Royal Challengers Bangalore",
-    "code": "RCB",
-    "p": 2,
+    "name": "Punjab Kings",
+    "code": "PK",
+    "p": 3,
     "w": 0,
     "pts": 0,
-    "nrr": -11.327
+    "nrr": -7.615
    }
   ]
  },
