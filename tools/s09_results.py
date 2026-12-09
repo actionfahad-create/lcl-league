@@ -29,6 +29,16 @@ for t in feed['teams']:
 def PID(team, name):
   k = key(name); i = pid_of.get((team, k))
   return i if i else AL.get(k, k)
+from collections import Counter
+_c = Counter()
+for _m in d['matches']:
+  for _i in _m['innings']:
+    _o = [x for x in _m['teams'] if x != _i['team']]
+    for _e in _i.get('batting', []): _c[(_i['team'], _e['name'])] += 1
+    for _e in _i.get('bowling', []): _c[(_o[0] if _o else '', _e['name'])] += 1
+SCN = {}
+for (_t, _n), _k in _c.most_common():
+  if (_t, key(_n)) in pid_of: SCN.setdefault((_t, pid_of[(_t, key(_n))]), _n)
 S9 = sorted([m for m in d['matches'] if (m.get('tournament') or '').upper() == 'LCL S09'], key=lambda m: m['date'])
 fid = lambda date, a, b: 's9-%s-%s-%s' % (date, slug(a), slug(b))
 results, unknown = [], set()
@@ -50,6 +60,12 @@ for m in S9:
   for L in LU:
     if L['date'] == day and TEAMS[L['team']] in (a, b):
       for nm in L['players']: S(TEAMS[L['team']], nm)
+  lu = {}
+  for L in LU:
+    if L['date'] == day and TEAMS[L['team']] in (a, b):
+      for nm in L['players']: lu.setdefault((TEAMS[L['team']], PID(TEAMS[L['team']], nm)), nm)
+  m['dnb'] = [{'name': SCN.get((s['team'], s['id']), lu[(s['team'], s['id'])].title()), 'team': s['team']} for s in stats.values() if not s['bat'] and not s['bowl'] and (s['team'], s['id']) in lu]
+  if not m['dnb']: m.pop('dnb')
   pts = {s['id']: fantasy_points(s) for s in stats.values()}
   bats = [s for s in stats.values() if s['bat']]; bowls = [s for s in stats.values() if s['bowl']]
   mr = max([s['r'] for s in bats] or [0]); mw = max([s['w'] for s in bowls] or [0])
@@ -60,4 +76,5 @@ for m in S9:
     'points': pts, 'lines': {s['id']: ({'r': s['r'], 'b': s['b']} if s['bat'] else {}) | ({'w': s['w'], 'rc': s['rc'], 'balls': s['balls']} if s['bowl'] else {}) for s in stats.values()}})
 feed['results'] = results; feed['updated'] = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds')
 json.dump(feed, open(os.path.join(SITE, 'data/s09.json'), 'w'), separators=(',', ':'))
+json.dump(d, open(os.path.join(SITE, 'data/league.json'), 'w'), separators=(',', ':'), ensure_ascii=False)
 print('results', len(results)); print('names not in squads:', sorted(unknown))

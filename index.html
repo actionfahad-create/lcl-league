@@ -2159,6 +2159,7 @@ const LCL = (() => {
         inn.batting.forEach(b => { if (!b.placeholder) { const x = pm(b.name, inn._team); x.bat.push({ e: b, inn }); if (b.captain) x.captain = true; } });
         inn.bowling.forEach(b => { const x = pm(b.name, inn._opp); x.bowl.push({ e: b, inn }); });
       });
+      (m.dnb || []).forEach(d => { const x = pm(d.name, tByRaw(d.team)); x.dnb = true; });
       if (m.potm) { const p = players.get(keyOf(m.potm)); if (p && p.byMatch.get(m.id)) p.byMatch.get(m.id).potm = true; }
       if (m._final && m._winner && !tour.champion) tour._champ = m._winner;
     });
