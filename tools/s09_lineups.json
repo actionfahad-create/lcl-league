@@ -1,6 +1,54 @@
 {
  "lineups": [
   {
+   "date": "2026-12-09",
+   "team": "RR",
+   "players": [
+    "muhammad ali",
+    "subin lcl",
+    "binshad",
+    "anas",
+    "fahad lcl",
+    "mishalu vk"
+   ]
+  },
+  {
+   "date": "2026-12-09",
+   "team": "DC",
+   "players": [
+    "vishnu leo",
+    "rafi",
+    "sabir",
+    "althaf",
+    "nasnas lcl",
+    "jesin"
+   ]
+  },
+  {
+   "date": "2026-12-09",
+   "team": "MI",
+   "players": [
+    "gowrinadh",
+    "fadu",
+    "nandhu",
+    "suhail",
+    "hybi lcl",
+    "draco"
+   ]
+  },
+  {
+   "date": "2026-12-09",
+   "team": "GT",
+   "players": [
+    "mohammed jaseel",
+    "jasim",
+    "nizam",
+    "mashood lcl",
+    "sanal lcl",
+    "jishnu jm 10"
+   ]
+  },
+  {
    "date": "2026-12-08",
    "team": "CSK",
    "players": [
