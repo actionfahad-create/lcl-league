@@ -462,3 +462,16 @@ nav.tabs{background:rgba(6,14,36,.97);-webkit-backdrop-filter:blur(12px);backdro
 @media (prefers-reduced-motion:reduce){.mq.run>span{animation:none}.mq{white-space:normal}}
 .t4-board td.nmc{white-space:nowrap}.t4-board td.nmc .mq{max-width:min(34vw,260px)}
 .t4-board td.nmc .chip{margin-left:4px}
+
+/* everyone's picks (predictions) */
+.fp{margin-top:10px}
+.fp-split{display:grid;gap:6px;margin-top:8px}
+.fp-s{position:relative;padding:6px 10px;border-radius:10px;background:rgba(255,255,255,.05);overflow:hidden}
+.fp-s span{position:relative;z-index:1}
+.fp-s i{position:absolute;inset:0 auto 0 0;background:linear-gradient(90deg,rgba(212,175,55,.35),rgba(212,175,55,.12));border-radius:10px}
+.fp-t{overflow-x:auto;margin-top:6px}
+.fp-t table{width:100%;border-collapse:collapse;font-size:13px}
+.fp-t th,.fp-t td{padding:6px 8px;text-align:left;border-bottom:1px solid rgba(255,255,255,.08);white-space:nowrap}
+.fp-t td:first-child{max-width:140px}
+.fp-t th{font-weight:600;opacity:.7;font-size:12px}
+.fp-t tr.me td{background:rgba(212,175,55,.10)}

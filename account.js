@@ -1033,7 +1033,7 @@ function seasonTotals() {
 
 // ---- Predictions
 VIEWS.predict = async () => {
-  await gamesState(false);
+  await gamesState(true);
   const open = G.ms.filter(isOpen).sort((a, b) => a.starts_at.localeCompare(b.starts_at));
   const past = G.ms.filter(m => !isOpen(m)).sort((a, b) => b.starts_at.localeCompare(a.starts_at));
   let mine = 0, n = 0; past.forEach(m => { const p = predPoints(G.P[m.match_id], G.ix.result[m.match_id]); if (p) { mine += p.total; n++; } });
@@ -1052,7 +1052,7 @@ function predCard(m) {
   return `<article class="match glass"><div class="meta"><span>${esc(fx ? fx.title : m.title || 'Match')} · ${fmtDT(m.starts_at)}</span><span class="live">● locks in ${left(lockAt(m) - Date.now())}</span></div>
     <div class="vs">${side(m.team_a)}<span class="x">VS</span>${side(m.team_b)}</div>
     <div class="gsels">${sel('potm', 'Player of the Match')}${sel('top_bat', 'Top run scorer')}${sel('top_bowl', 'Top wicket taker')}</div>
-    <div class="row" style="justify-content:space-between;margin-top:10px"><span class="faint small">${mine.pick ? `Saved — you can change it until ${esc(lockTxt(m))}` : 'Not saved yet'}</span>
+    <div class="row" style="justify-content:space-between;margin-top:10px"><span class="faint small">${mine.pick ? `Saved — you can change it until ${esc(lockTxt(m))}` : 'Not saved yet'} · 👥 everyone’s picks show when the match starts</span>
     <button class="btn gold sm" data-act="gsave" data-m="${esc(m.match_id)}" ${d.pick && dirty ? '' : 'disabled'}>${mine.pick ? 'Update picks' : 'Save picks'}</button></div></article>`;
 }
 function predPast(m) {
@@ -1063,7 +1063,22 @@ function predPast(m) {
     ${mine ? line('Your winner', tcase(mine.pick), r ? mine.pick === r.winner : null) + line('Player of the Match', mine.potm && pname(mine.potm), r ? mine.potm === r.potm : null) + line('Top run scorer', mine.top_bat && pname(mine.top_bat), r ? r.top_bat.includes(mine.top_bat) : null) + line('Top wicket taker', mine.top_bowl && pname(mine.top_bowl), r ? r.top_bowl.includes(mine.top_bowl) : null)
       : '<p class="faint small">You didn’t predict this match.</p>'}
     ${r ? `<p class="small muted" style="margin:8px 0 0">Actual: POTM ${esc(pname(r.potm))} · top scorer ${esc(r.top_bat.map(pname).join(', ') || '—')} · top wickets ${esc(r.top_bowl.map(pname).join(', ') || '—')}</p>` : ''}
-    ${pts ? `<p class="res"><b style="color:var(--gold)">${pts.total} points</b>${pts.parts.length ? ` <span class="faint small">(${esc(pts.parts.join(', '))})</span>` : ''}</p>` : ''}</article>`;
+    ${pts ? `<p class="res"><b style="color:var(--gold)">${pts.total} points</b>${pts.parts.length ? ` <span class="faint small">(${esc(pts.parts.join(', '))})</span>` : ''}</p>` : ''}${fansPicks(m, r)}</article>`;
+}
+// everyone's picks for a match (shared by the database once the match has started)
+function fansPicks(m, r) {
+  const rows = (G.gp || []).filter(x => x.match_id === m.match_id && x.pick);
+  if (!rows.length) return Date.now() < Date.parse(m.starts_at) ? '<p class="faint small" style="margin:8px 0 0">👥 Everyone’s picks show here when the match starts.</p>' : '';
+  const cnt = k => rows.filter(x => x.pick === k).length, pc = k => Math.round(cnt(k) / rows.length * 100);
+  const top = f => { const c = {}; rows.forEach(x => { if (x[f]) c[x[f]] = (c[x[f]] || 0) + 1; }); const b = Object.entries(c).sort((p, q) => q[1] - p[1])[0]; return b ? `${esc(pname(b[0]))} <span class="faint">(${b[1]})</span>` : '—'; };
+  const ok = (v, good) => v ? `${esc(v)}${r ? (good ? ' <b style="color:var(--green)">✓</b>' : ' <span class="faint">✗</span>') : ''}` : '<span class="faint">—</span>';
+  const list = rows.map(x => ({ x, p: r ? predPoints(x, r).total : null })).sort((a, b) => (b.p || 0) - (a.p || 0) || (b.x.is_me ? 1 : 0) - (a.x.is_me ? 1 : 0) || String(a.x.name).localeCompare(String(b.x.name)));
+  return `<details class="fxg-more fp"><summary>👥 Everyone’s picks · ${rows.length} fan${rows.length === 1 ? '' : 's'}</summary>
+    <div class="fp-split">${[m.team_a, m.team_b].map(k => `<div class="fp-s"><span>${esc(tcode(k))} <b>${pc(k)}%</b> <span class="faint small">(${cnt(k)})</span>${r && r.winner === k ? ' <b style="color:var(--green)">✓</b>' : ''}</span><i style="width:${pc(k)}%"></i></div>`).join('')}</div>
+    <p class="small muted" style="margin:6px 0">Most picked · POTM ${top('potm')} · top scorer ${top('top_bat')} · top wickets ${top('top_bowl')}</p>
+    <div class="fp-t"><table><thead><tr><th>Fan</th><th>Winner</th><th>POTM</th><th>Top bat</th><th>Top bowl</th>${r ? '<th>Pts</th>' : ''}</tr></thead><tbody>
+    ${list.map(({ x, p }) => `<tr${x.is_me ? ' class="me"' : ''}><td>${mq(x.name || 'Member')}${x.is_me ? ' <span class="faint small">(you)</span>' : ''}</td><td>${ok(tcode(x.pick), r && x.pick === r.winner)}</td><td>${ok(x.potm && pname(x.potm), r && x.potm === r.potm)}</td><td>${ok(x.top_bat && pname(x.top_bat), r && r.top_bat.includes(x.top_bat))}</td><td>${ok(x.top_bowl && pname(x.top_bowl), r && r.top_bowl.includes(x.top_bowl))}</td>${r ? `<td><b>${p}</b></td>` : ''}</tr>`).join('')}
+    </tbody></table></div></details>`;
 }
 
 // ---- Fantasy team on a cricket ground (players by role, C/VC, points)
