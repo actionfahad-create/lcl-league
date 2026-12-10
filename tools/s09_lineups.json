@@ -1,6 +1,55 @@
 {
  "lineups": [
   {
+   "date": "2026-12-10",
+   "team": "SRH",
+   "players": [
+    "mushfik lcl",
+    "shabi lcl",
+    "vaishak",
+    "jabir",
+    "ashin",
+    "sufaid",
+    "abhilash"
+   ]
+  },
+  {
+   "date": "2026-12-10",
+   "team": "CSK",
+   "players": [
+    "vipin",
+    "nezar",
+    "shaafi",
+    "rahfan",
+    "subaidha",
+    "ajmal khan"
+   ]
+  },
+  {
+   "date": "2026-12-10",
+   "team": "KKR",
+   "players": [
+    "john",
+    "shan",
+    "gokul",
+    "arshu",
+    "sajith sv",
+    "ajay r"
+   ]
+  },
+  {
+   "date": "2026-12-10",
+   "team": "PBKS",
+   "players": [
+    "fasal",
+    "muhammed shibili",
+    "shibili ameen",
+    "churami",
+    "thebseer",
+    "thoufeeq"
+   ]
+  },
+  {
    "date": "2026-12-09",
    "team": "RR",
    "players": [
