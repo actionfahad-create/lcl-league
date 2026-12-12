@@ -369,7 +369,7 @@ begin
     select status_code, content into st, body from net._http_response where id = a.req;
     if st = 200 then
       feed := body::jsonb; note := 'ok';
-      pids := array(select p ->> 'id' from jsonb_array_elements(feed -> 'teams') t, jsonb_array_elements(t -> 'players') p);
+      pids := array(select p ->> 'id' from jsonb_array_elements(feed -> 'teams') tt, jsonb_array_elements(tt -> 'players') p);
       for r in select * from jsonb_array_elements(coalesce(feed -> 'results', '[]')) loop
         pts := coalesce(r -> 'points', '{}');
         for al in select key, value #>> '{}' v from jsonb_each(coalesce(feed -> 'aliases', '{}')) loop
@@ -395,7 +395,7 @@ begin
     elsif st is not null then note := 'website answered ' || st;
     end if;
   end if;
-  update public.lcl_auto set req = net.http_get('https://lcl-league.netlify.app/data/s09.json?t=' || extract(epoch from now())::bigint),
+  update public.lcl_auto set req = net.http_get('https://lcl-league.github.io/lcl-league/data/s09.json?t=' || extract(epoch from now())::bigint),
     last_run = now(), last_note = note || ' · ' || n || ' contest(s) settled' where id = 1;
   return note || ' · ' || n || ' contest(s) settled';
 end $$;
