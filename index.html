@@ -2738,7 +2738,8 @@ const LCL = (() => {
       if (split.size) { const g = new Map(); p.matches.filter(x => !x.m.lite && x.m._cat === 'Domestic' && split.has(x.m.format)).forEach(x => { const k = x.m._tour.league; g.set(k, (g.get(k) || []).concat([x])); }); g.forEach((xs, k) => comps.set(k, addInto(comps.get(k) || blank(), fromMatches(xs)))); }
       // STUMPS totals stop on the day they were collected: every scorecard from that day on is added on top,
       // so Career, International, each format, Domestic and each competition stay up to date automatically
-      const cut = stumpsCut(model), fx = {};
+      // a career taken from a later STUMPS card carries its own date (asOf): only scorecards from that day on are added
+      const cut = (p.career && p.career.asOf) || stumpsCut(model), fx = {};
       // config.inSnapshot: { 'player key': ['match id', ...] } - matches on the collection day that STUMPS had already counted
       const had = new Set(((model.cfg && model.cfg.inSnapshot) || {})[p.key] || []);
       if (cut) p.matches.filter(x => !x.m.lite && String(x.m.date).slice(0, 10) >= cut && !had.has(x.m.id)).forEach(x => {
