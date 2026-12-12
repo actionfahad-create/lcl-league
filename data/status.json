@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-10T18:13:21.000Z",
+ "updated": "2026-12-12T05:33:36.000Z",
  "fixtures": [
   {
    "id": "s-2026-11-05-indiaa-irelandd",
@@ -1469,6 +1469,24 @@
     "PUNJAB KINGS",
     "KOLKATA KNIGHT RIDERS"
    ]
+  },
+  {
+   "id": "cyte8766",
+   "date": "2026-12-12T08:15",
+   "tournament": "LCL S09",
+   "teams": [
+    "GUJARAT TITANS",
+    "LUCKNOW SUPER GAINTS"
+   ]
+  },
+  {
+   "id": "bhlb6339",
+   "date": "2026-12-12T08:22",
+   "tournament": "LCL S09",
+   "teams": [
+    "ROYAL CHALLENGERS BANGALORE",
+    "MUMBAI INDIANS"
+   ]
   }
  ],
  "home": {
@@ -1476,6 +1494,14 @@
   "key": "legendary-cricket-league-season-9",
   "q": 4,
   "table": [
+   {
+    "name": "Gujarat Titans",
+    "code": "GT",
+    "p": 6,
+    "w": 5,
+    "pts": 10,
+    "nrr": 3.515
+   },
    {
     "name": "Delhi Capitals",
     "code": "DC",
@@ -1485,20 +1511,12 @@
     "nrr": 8.844
    },
    {
-    "name": "Gujarat Titans",
-    "code": "GT",
+    "name": "Mumbai Indians",
+    "code": "MI",
     "p": 5,
-    "w": 4,
-    "pts": 8,
-    "nrr": 2.5
-   },
-   {
-    "name": "Lucknow Super Giants",
-    "code": "LSG",
-    "p": 4,
     "w": 3,
     "pts": 6,
-    "nrr": 2.484
+    "nrr": 2.225
    },
    {
     "name": "Sunrisers Hyderabad",
@@ -1509,12 +1527,12 @@
     "nrr": 0.413
    },
    {
-    "name": "Mumbai Indians",
-    "code": "MI",
-    "p": 4,
-    "w": 2,
-    "pts": 4,
-    "nrr": 1.095
+    "name": "Lucknow Super Giants",
+    "code": "LSG",
+    "p": 5,
+    "w": 3,
+    "pts": 6,
+    "nrr": -0.057
    },
    {
     "name": "Kolkata Knight Riders",
@@ -1527,10 +1545,10 @@
    {
     "name": "Royal Challengers Bangalore",
     "code": "RCB",
-    "p": 4,
+    "p": 5,
     "w": 2,
     "pts": 4,
-    "nrr": -1.109
+    "nrr": -2.014
    },
    {
     "name": "Chennai Super Kings",

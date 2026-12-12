@@ -1,6 +1,56 @@
 {
  "lineups": [
   {
+   "date": "2026-12-12",
+   "team": "MI",
+   "players": [
+    "gowrinadh",
+    "abhijith",
+    "suhail",
+    "nandhu",
+    "draco",
+    "kiran kk"
+   ]
+  },
+  {
+   "date": "2026-12-12",
+   "team": "RCB",
+   "players": [
+    "shiyas noushad",
+    "aji p jose",
+    "sreeraj",
+    "alex p kurian",
+    "bibin benny",
+    "emil",
+    "anzar"
+   ]
+  },
+  {
+   "date": "2026-12-12",
+   "team": "LSG",
+   "players": [
+    "safreen",
+    "ashiq",
+    "irfan lcl",
+    "shoukath ali lcl",
+    "harishankar",
+    "arif ag7",
+    "pradeep"
+   ]
+  },
+  {
+   "date": "2026-12-12",
+   "team": "GT",
+   "players": [
+    "mohammed jaseel",
+    "jasim",
+    "mashood lcl",
+    "sanal lcl",
+    "nizam",
+    "jishnu jm 10"
+   ]
+  },
+  {
    "date": "2026-12-10",
    "team": "SRH",
    "players": [
