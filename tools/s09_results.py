@@ -65,7 +65,7 @@ for m in S9:
     if L['date'] == day and TEAMS[L['team']] in (a, b):
       for nm in L['players']: lu.setdefault((TEAMS[L['team']], PID(TEAMS[L['team']], nm)), nm)
   m['dnb'] = [{'name': SCN.get((s['team'], s['id']), lu[(s['team'], s['id'])].title()), 'team': s['team']} for s in stats.values() if not s['bat'] and not s['bowl'] and (s['team'], s['id']) in lu]
-  if not m['dnb']: m.pop('dnb')
+  m.pop('dnb')  # STUMPS does not count a line-up player who neither batted nor bowled as a match played
   pts = {s['id']: fantasy_points(s) for s in stats.values()}
   bats = [s for s in stats.values() if s['bat']]; bowls = [s for s in stats.values() if s['bowl']]
   mr = max([s['r'] for s in bats] or [0]); mw = max([s['w'] for s in bowls] or [0])
