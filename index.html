@@ -2111,8 +2111,19 @@ const LCL = (() => {
     const matches = full.sort((a, b) => (a.date || '').localeCompare(b.date || ''));
     const players = new Map(), teams = new Map(), tours = new Map();
     const AL = cfg.aliases || {};
-    const P = (name) => {
-      let k = keyOf(name); if (AL[k]) { name = AL[k]; k = keyOf(name); }
+    // config.stumpsIds: { 'website name key': 'stumps profile id' } - names that share an id are one player
+    // config.nameSplit: { 'name key': [{ until: 'YYYY-MM-DD', as: 'Name' }, { as: 'Other Name' }] } - one name used by two people, split by date
+    const SID = cfg.stumpsIds || {}, NS = cfg.nameSplit || {}, byStumps = {};
+    Object.keys(SID).forEach(k => { const id = String(SID[k] || '').trim().toLowerCase(); if (id && !byStumps[id]) byStumps[id] = AL[k] ? keyOf(AL[k]) : k; });
+    const canon = (name, date) => {
+      let k = keyOf(name);
+      const L = NS[k]; if (L && date) { const d = String(date).slice(0, 10), r = L.find(x => !x.until || d <= x.until); if (r) { name = r.as; k = keyOf(name); } }
+      if (AL[k]) { name = AL[k]; k = keyOf(name); }
+      const id = String(SID[k] || '').trim().toLowerCase(); if (id && byStumps[id] && byStumps[id] !== k) k = byStumps[id];
+      return [name, k];
+    };
+    const P = (name, date) => {
+      let k; [name, k] = canon(name, date);
       let p = players.get(k);
       if (!p) players.set(k, p = { key: k, slug: slug(k), variants: {}, matches: [], byMatch: new Map() });
       p.variants[name] = (p.variants[name] || 0) + 1;
@@ -2150,7 +2161,7 @@ const LCL = (() => {
       m._winner = m.result && m.result.winner ? tByRaw(m.result.winner) : null;
       m.innings.forEach(inn => { inn._team = tByRaw(inn.team); inn._opp = inn.opp ? tByRaw(inn.opp) : null; inn._m = m; });
       const pm = (name, team) => {
-        const p = P(name);
+        const p = P(name, m.date);
         let x = p.byMatch.get(m.id);
         if (!x) { x = { m, p, team, bat: [], bowl: [], potm: false }; p.byMatch.set(m.id, x); p.matches.push(x); }
         return x;
@@ -2160,7 +2171,7 @@ const LCL = (() => {
         inn.bowling.forEach(b => { const x = pm(b.name, inn._opp); x.bowl.push({ e: b, inn }); });
       });
       (m.dnb || []).forEach(d => { const x = pm(d.name, tByRaw(d.team)); x.dnb = true; });
-      if (m.potm) { const p = players.get(keyOf(m.potm)); if (p && p.byMatch.get(m.id)) p.byMatch.get(m.id).potm = true; }
+      if (m.potm) { const p = players.get(canon(m.potm, m.date)[1]); if (p && p.byMatch.get(m.id)) p.byMatch.get(m.id).potm = true; }
       if (m._final && m._winner && !tour.champion) tour._champ = m._winner;
     });
     // career source: STUMPS profile totals (default) or the uploaded Match Report PDFs only (config.statsSource = 'pdf')
@@ -2201,7 +2212,7 @@ const LCL = (() => {
         m.innings.forEach(inn => { if (!inn._team || inn._team.name !== o.team) return; inn.batting.forEach(e => { if (e.placeholder) return; const k = keyOf(e.name), al = (cfg.aliases || {})[k]; e.captain = (al ? keyOf(al) : k) === ck; }); });
         players.forEach(pl => pl.matches.forEach(x => { if (x.m === m && x.team && x.team.name === o.team) x.captain = pl.key === ck; })); });
     });
-    const model = { data, cfg, matches, players, teams, tours, byId: new Map(matches.map(m => [m.id, m])) };
+    const model = { data, cfg, matches, players, teams, tours, byId: new Map(matches.map(m => [m.id, m])), canonKey: (n, d) => canon(n || '', d)[1] };
     model.playerBySlug = new Map([...players.values()].map(p => [p.slug, p]));
     if (pdfMode) tours.forEach(t => { if (!t._champ) return; const a = awards(model, t); if (a.mvp && a.mvp[0]) { const c = a.mvp[0][0].career; if (c) c.pot = String(+c.pot + 1); } });
     model.milestones = milestones(model);
@@ -3508,7 +3519,7 @@ const LCL = (() => {
   // so matchups count dismissals and "meetings" (innings where the batter batted while the bowler bowled).
   const NO_CREDIT = /run out|retired|unknown|obstruct|absent/i;
   function pref(model, name) {
-    const k = keyOf(name || ''), al = (model.cfg.aliases || {})[k], kk = al ? keyOf(al) : k, p = model.players.get(kk) || null;
+    const kk = model.canonKey ? model.canonKey(name) : keyOf(name || ''), p = model.players.get(kk) || null;
     return { key: kk, p, name: p ? p.name : name };
   }
   function chrono(model) {
@@ -3875,7 +3886,7 @@ const LCL = (() => {
   // ---------- match preview: head-to-head in the same format, best batters and bowlers against this opponent ----------
   function matchPreview(model, aRaw, bRaw, fmt) {
     const tn = r => teamInfo(r, model.cfg).name, A = tn(aRaw), B = tn(bRaw);
-    const pk = name => { const k = keyOf(name), al = (model.cfg.aliases || {})[k]; return model.players.get(al ? keyOf(al) : k) || null; };
+    const pk = name => model.players.get(model.canonKey(name)) || null;
     const ms = model.matches.filter(m => m._teams.length === 2 && m._teams.some(t => t.name === A) && m._teams.some(t => t.name === B) && (!fmt || m.format === fmt));
     const side = name => m => m._teams.find(t => t.name === name);
     const res = { A, B, fmt, played: ms.length, winsA: 0, winsB: 0, other: 0, last: [], full: 0, hi: {}, bat: { [A]: [], [B]: [] }, bowl: { [A]: [], [B]: [] }, duels: [] };
@@ -4205,7 +4216,9 @@ const photoOf = p => { const c = p && S.M && S.M.cfg.players[p.key]; return c &&
 // public player profile from the registration form (no date of birth or anniversary is ever stored here)
 const pubProf = p => { const c = p && S.M && S.M.cfg.players[p.key]; return c && c.profile || null; };
 const NAT = { IND: 'India', IRE: 'Ireland', AUS: 'Australia', ENG: 'England', NZ: 'New Zealand', RSA: 'South Africa', SL: 'Sri Lanka' };
-const pMatch = (p, q) => { if (!q) return true; const f = pubProf(p); return [p.name, f && f.full, f && f.short, f && f.stumpsName].some(x => x && String(x).toLowerCase().includes(q)); };
+// STUMPS profile id saved for this player (config.stumpsIds), under any of the names that count as them
+function stumpsIdOf(p) { const SID = (S.M.cfg.stumpsIds || {}); for (const k of Object.keys(SID)) if (SID[k] && S.M.canonKey(k) === p.key) return String(SID[k]).trim(); return ''; }
+const pMatch = (p, q) => { if (q && stumpsIdOf(p).toLowerCase().includes(q)) return true; if (!q) return true; const f = pubProf(p); return [p.name, f && f.full, f && f.short, f && f.stumpsName].some(x => x && String(x).toLowerCase().includes(q)); };
 const avM = p => { const ph = photoOf(p); return ph ? `<img class="av-m" src="${ph}" alt="" loading="lazy">` : `<span class="av-m av-i">${esc(((p.name || '?').trim()[0] || '?').toUpperCase())}</span>`; };
 const avS = p => { const ph = photoOf(p); return ph ? `<img class="av-s" src="${ph}" alt="" loading="lazy">` : ''; };
 async function shrinkImage(file, size, type) {
@@ -4219,7 +4232,7 @@ async function shrinkImage(file, size, type) {
     return c.toDataURL(type, 0.82);
   } finally { URL.revokeObjectURL(url); }
 }
-const P = name => { const k = LCL.keyOf(name), al = (S.M.cfg.aliases || {})[k]; return S.M.players.get(al ? LCL.keyOf(al) : k); };
+const P = (name, date) => S.M.players.get(S.M.canonKey(name, date));
 const tierPill = t => `<span class="pill ${t.tier === 1 ? 't1' : ''}">Tier ${t.tier}</span>`;
 const fmtsOf = ms => [...new Set(ms.map(m => m.format))];
 
@@ -7938,7 +7951,7 @@ function vPlayer(sl) {
   const SP = LCL.scorecardProfile(M, p), badges = badgesOf(p, { held: held.length });
   const tabs = [['ov', 'Overview'], ['form', 'Form and charts'], ['career', 'Career'], ['legacy', 'Legacy'], ['mu', 'Matchups'], ['ach', 'Achievements'], ['log', 'Match log']];
   const tab = tabs.some(t => t[0] === S.ui.ptab) ? S.ui.ptab : 'ov';
-  const head = `<div class="prof phead">${photoOf(p) ? `<img class="mono" src="${photoOf(p)}" alt="">` : `<div class="mono-w"><div class="mono" aria-hidden="true">${esc(ini)}</div><a class="ph-ask" href="https://wa.me/919539339980?text=${encodeURIComponent(`📸 LCL player photo\nPlayer: ${p.name}\nProfile: ${siteUrl()}#p-${p.slug}\n\n(Attach a clear, recent head-and-shoulders photo.)`)}" target="_blank" rel="noopener">📸 Send photo</a></div>`}<div><div class="eyebrow">Player profile${C ? ` · ${C.role}` : ''}</div><h1>${esc(p.name)}</h1>${(() => { const f = pubProf(p); if (!f) return ''; return `<div class="pf-pub">${f.full ? `<span><small>Full name</small><b>${esc(f.full)}</b></span>` : ''}${f.short ? `<span><small>Short name</small><b>${esc(f.short)}</b></span>` : ''}${f.district ? `<span><small>Home district</small><b>${esc(f.district)}</b></span>` : ''}</div>`; })()}
+  const head = `<div class="prof phead">${photoOf(p) ? `<img class="mono" src="${photoOf(p)}" alt="">` : `<div class="mono-w"><div class="mono" aria-hidden="true">${esc(ini)}</div><a class="ph-ask" href="https://wa.me/919539339980?text=${encodeURIComponent(`📸 LCL player photo\nPlayer: ${p.name}\nProfile: ${siteUrl()}#p-${p.slug}\n\n(Attach a clear, recent head-and-shoulders photo.)`)}" target="_blank" rel="noopener">📸 Send photo</a></div>`}<div><div class="eyebrow">Player profile${C ? ` · ${C.role}` : ''}</div><h1>${esc(p.name)}</h1>${(() => { const sid = stumpsIdOf(p); return sid ? `<div class="pf-pub"><span><small>STUMPS profile ID</small><b>${esc(sid)}</b></span></div>` : ''; })()}${(() => { const f = pubProf(p); if (!f) return ''; return `<div class="pf-pub">${f.full ? `<span><small>Full name</small><b>${esc(f.full)}</b></span>` : ''}${f.short ? `<span><small>Short name</small><b>${esc(f.short)}</b></span>` : ''}${f.district ? `<span><small>Home district</small><b>${esc(f.district)}</b></span>` : ''}</div>`; })()}
       <div class="teams-now"><div>${curI ? code(curI) : '<span class="code">–</span>'}<span><small>Current international team</small>${curI ? tlink(curI) : `<span class="muted">${ctI.length ? 'Not set (' + ctI.length + ' teams)' : 'None'}</span>`}</span></div></div>
       ${badges.length ? `<div class="badges">${badges.slice(0, 6).map(b => `<span class="badge ${b.k}" data-tip="${esc(b.how)}">${esc(b.t)}</span>`).join('')}${badges.length > 6 ? `<button class="badge more" data-ptab="ach">+${badges.length - 6} more</button>` : ''}</div>` : ''}</div></div>
     <div class="ptabs" role="tablist" aria-label="Profile sections">${tabs.map(([k, l]) => `<button role="tab" data-ptab="${k}" aria-selected="${k === tab}">${l}</button>`).join('')}</div>`;
