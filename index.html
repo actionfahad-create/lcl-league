@@ -2112,18 +2112,19 @@ const LCL = (() => {
     const players = new Map(), teams = new Map(), tours = new Map();
     const AL = cfg.aliases || {};
     // config.stumpsIds: { 'website name key': 'stumps profile id' } - names that share an id are one player
-    // config.nameSplit: { 'name key': [{ until: 'YYYY-MM-DD', as: 'Name' }, { as: 'Other Name' }] } - one name used by two people, split by date
+    // config.nameSplit: { 'name key': [{ until: 'YYYY-MM-DD', team: 'STUMPS TEAM NAME', as: 'Name' }, { as: 'Other Name' }] } - one name used by
+    // two people, split by date (from/until) and/or the team they played for; the first rule that fits wins
     const SID = cfg.stumpsIds || {}, NS = cfg.nameSplit || {}, byStumps = {};
     Object.keys(SID).forEach(k => { const id = String(SID[k] || '').trim().toLowerCase(); if (id && !byStumps[id]) byStumps[id] = AL[k] ? keyOf(AL[k]) : k; });
-    const canon = (name, date) => {
+    const canon = (name, date, team) => {
       let k = keyOf(name);
-      const L = NS[k]; if (L && date) { const d = String(date).slice(0, 10), r = L.find(x => !x.until || d <= x.until); if (r) { name = r.as; k = keyOf(name); } }
+      const L = NS[k]; if (L && date) { const d = String(date).slice(0, 10), tm = String(team || '').toUpperCase(), r = L.find(x => (!x.until || d <= x.until) && (!x.from || d >= x.from) && (!x.team || (tm && String(x.team).toUpperCase() === tm))); if (r) { name = r.as; k = keyOf(name); } }
       if (AL[k]) { name = AL[k]; k = keyOf(name); }
       const id = String(SID[k] || '').trim().toLowerCase(); if (id && byStumps[id] && byStumps[id] !== k) k = byStumps[id];
       return [name, k];
     };
-    const P = (name, date) => {
-      let k; [name, k] = canon(name, date);
+    const P = (name, date, team) => {
+      let k; [name, k] = canon(name, date, team);
       let p = players.get(k);
       if (!p) players.set(k, p = { key: k, slug: slug(k), variants: {}, matches: [], byMatch: new Map() });
       p.variants[name] = (p.variants[name] || 0) + 1;
@@ -2160,18 +2161,18 @@ const LCL = (() => {
       const tByRaw = r => m._teams[m.teams.indexOf(r)] || T(teamInfo(r, cfg), ti.category);
       m._winner = m.result && m.result.winner ? tByRaw(m.result.winner) : null;
       m.innings.forEach(inn => { inn._team = tByRaw(inn.team); inn._opp = inn.opp ? tByRaw(inn.opp) : null; inn._m = m; });
-      const pm = (name, team) => {
-        const p = P(name, m.date);
+      const pm = (name, team, raw) => {
+        const p = P(name, m.date, raw);
         let x = p.byMatch.get(m.id);
         if (!x) { x = { m, p, team, bat: [], bowl: [], potm: false }; p.byMatch.set(m.id, x); p.matches.push(x); }
         return x;
       };
       m.innings.forEach(inn => {
-        inn.batting.forEach(b => { if (!b.placeholder) { const x = pm(b.name, inn._team); x.bat.push({ e: b, inn }); if (b.captain) x.captain = true; } });
-        inn.bowling.forEach(b => { const x = pm(b.name, inn._opp); x.bowl.push({ e: b, inn }); });
+        inn.batting.forEach(b => { if (!b.placeholder) { const x = pm(b.name, inn._team, inn.team); x.bat.push({ e: b, inn }); if (b.captain) x.captain = true; } });
+        inn.bowling.forEach(b => { const x = pm(b.name, inn._opp, inn.opp || m.teams.find(t => t !== inn.team)); x.bowl.push({ e: b, inn }); });
       });
-      (m.dnb || []).forEach(d => { const x = pm(d.name, tByRaw(d.team)); x.dnb = true; });
-      if (m.potm) { const p = players.get(canon(m.potm, m.date)[1]); if (p && p.byMatch.get(m.id)) p.byMatch.get(m.id).potm = true; }
+      (m.dnb || []).forEach(d => { const x = pm(d.name, tByRaw(d.team), d.team); x.dnb = true; });
+      if (m.potm) { const p = m.teams.map(t => players.get(canon(m.potm, m.date, t)[1])).find(q => q && q.byMatch.get(m.id)) || players.get(canon(m.potm, m.date)[1]); if (p && p.byMatch.get(m.id)) p.byMatch.get(m.id).potm = true; }
       if (m._final && m._winner && !tour.champion) tour._champ = m._winner;
     });
     // career source: STUMPS profile totals (default) or the uploaded Match Report PDFs only (config.statsSource = 'pdf')
@@ -2738,7 +2739,9 @@ const LCL = (() => {
       // STUMPS totals stop on the day they were collected: every scorecard from that day on is added on top,
       // so Career, International, each format, Domestic and each competition stay up to date automatically
       const cut = stumpsCut(model), fx = {};
-      if (cut) p.matches.filter(x => !x.m.lite && String(x.m.date).slice(0, 10) >= cut).forEach(x => {
+      // config.inSnapshot: { 'player key': ['match id', ...] } - matches on the collection day that STUMPS had already counted
+      const had = new Set(((model.cfg && model.cfg.inSnapshot) || {})[p.key] || []);
+      if (cut) p.matches.filter(x => !x.m.lite && String(x.m.date).slice(0, 10) >= cut && !had.has(x.m.id)).forEach(x => {
         const fm = x.m.format, t = fromMatches([x]); addInto(car, t);
         if (FMT_CAT(fm) === 'Domestic') { addInto(dom, t); if (split.has(fm)) return; const L = lg.get(fm), nm = (x.m._tour && x.m._tour.league) || (L && L.size === 1 ? [...L][0] : FMT_NAME(fm)); comps.set(nm, addInto(comps.get(nm) || blank(), t)); }
         else { addInto(intl, t); fx[fm] = addInto(fx[fm] || blank(), t); }
