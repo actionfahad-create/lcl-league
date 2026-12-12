@@ -1,0 +1,25 @@
+{
+  "id": "/lcl-league/",
+  "name": "Legendary Cricket League",
+  "short_name": "LCL",
+  "description": "Matches, fantasy battles, predictions, gold rewards and live notifications from Legendary Cricket League.",
+  "start_url": "/lcl-league/",
+  "scope": "/lcl-league/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#000000",
+  "theme_color": "#030a1f",
+  "lang": "en",
+  "categories": ["sports", "entertainment"],
+  "icons": [
+    { "src": "/lcl-league/data/app/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/lcl-league/data/app/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/lcl-league/data/app/maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "/lcl-league/data/app/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Fantasy", "url": "/lcl-league/account.html?tab=fantasy", "icons": [{ "src": "/lcl-league/data/app/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Predictions", "url": "/lcl-league/account.html?tab=predict", "icons": [{ "src": "/lcl-league/data/app/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Notifications", "url": "/lcl-league/account.html?tab=alerts", "icons": [{ "src": "/lcl-league/data/app/icon-192.png", "sizes": "192x192" }] }
+  ]
+}

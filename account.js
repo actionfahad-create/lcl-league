@@ -282,6 +282,24 @@ async function liveApi() {
     async rewardFeed() { const { data } = await sb.rpc('reward_feed'); return data || []; },
     async activity() { const { data } = await sb.rpc('activity_stats'); return (data || [])[0] || null; },
     async notices() { const { data } = await sb.rpc('my_notices'); return data || []; },
+    async notifs(n) { return ok(await sb.rpc('my_notifications', { p_limit: n || 60 })) || []; },
+    async notifUnread() { const { data, error } = await sb.rpc('notif_unread'); return error ? 0 : +data || 0; },
+    async notifMark(ids, a) { ok(await sb.rpc('notif_mark', { p_ids: ids, p_action: a })); },
+    async notifPrefs() { return ok(await sb.rpc('my_notif_prefs')); },
+    async setNotifPrefs(p) { return ok(await sb.rpc('set_notif_prefs', { p })); },
+    async pushSubscribe(e, k, a, d, pl) { ok(await sb.rpc('push_subscribe', { p_endpoint: e, p_p256dh: k, p_auth: a, p_device: d, p_platform: pl })); },
+    async pushUnsubscribe(e) { ok(await sb.rpc('push_unsubscribe', { p_endpoint: e })); },
+    async myDevices() { return ok(await sb.rpc('my_devices')) || []; },
+    async pushTest() { return ok(await sb.rpc('push_test')); },
+    async pushKey() { if (this._pk) return this._pk; let { data } = await sb.rpc('push_public_key'); if (!data) { await this.pushFlush(); ({ data } = await sb.rpc('push_public_key')); } return (this._pk = data || null); },
+    async pushFlush() { try { const r = await fetch(CFG.url + '/functions/v1/lcl-push', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }); return r.ok ? await r.json() : null; } catch (_) { return null; } },
+    async notifyAdmin() { return ok(await sb.rpc('admin_notify_overview')) || {}; },
+    async notifySend(x) { return ok(await sb.rpc('admin_notify_send', { p_title: x.title, p_body: x.body, p_category: x.category, p_audience: x.audience, p_users: x.audience === 'selected' ? x.users : null, p_url: x.url, p_priority: x.priority, p_send_at: x.at, p_popup: !!x.popup })); },
+    async notifyCancel(id) { ok(await sb.rpc('admin_notify_cancel', { p_id: id })); },
+    async maintSet(a, b, m, s) { return ok(await sb.rpc('admin_maintenance', { p_start: a, p_end: b, p_message: m, p_services: s })); },
+    async maintCancel() { ok(await sb.rpc('admin_maintenance_cancel')); },
+    async notifTemplates() { const { data } = await sb.from('notification_templates').select('*').order('sort'); return data || []; },
+    onNotif(uid, cb) { const ch = sb.channel('lcl-n-' + uid).on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications', filter: 'user_id=eq.' + uid }, p => cb(p.new)).subscribe(); return () => { try { sb.removeChannel(ch); } catch (_) { } }; },
     async noticeMark(ids, state) { const { error } = await sb.rpc('notice_mark', { p_ids: ids, p_state: state }); if (error) throw new Error(friendly(error.message)); },
     async noticeAdd(kind, title, body, ends) { return ok(await sb.rpc('admin_notice_add', { p_kind: kind, p_title: title, p_body: body, p_ends: ends || null })); },
     async surveyMine() { const { data, error } = await sb.rpc('survey_mine'); return error ? false : data; },
@@ -295,6 +313,10 @@ async function liveApi() {
 
 // ================================================================ data layer: DEMO (in memory, nothing saved)
 function demoApi() {
+  const DN = [{ id: 3, category: 'gold', title: '🪙 Your gold is ready!', body: 'Your LCL Gold Mining storage is full. 10.0000 Gold Coins are waiting!', url: 'account.html?tab=rewards', priority: 'normal', created_at: new Date(Date.now() - 36e5).toISOString(), read: false },
+    { id: 2, category: 'prediction', title: '⏰ Prediction closing soon!', body: 'MI vs LSG · only 15 minutes left.', url: 'account.html?tab=predict', priority: 'high', created_at: new Date(Date.now() - 5 * 36e5).toISOString(), read: false },
+    { id: 1, category: 'match', title: '🏁 Result: Mumbai Indians vs Rcb', body: 'Mumbai Indians won by 2 wickets. Points table updated.', url: 'index.html', priority: 'normal', created_at: new Date(Date.now() - 26 * 36e5).toISOString(), read: true }];
+  const DP = { match: true, fantasy: true, prediction: true, gold: true, birthday: true, festival: true, leaderboard: true, tournament: true, website: true, push: true };
   const H = 3600e3, now = Date.now(), PW = 'Demo@2026';
   const mk = (id, full_name, mobile, email, role, team = null) => ({ id, full_name, mobile, email, role, team, blocked: false, photo_path: null, created_at: new Date(now - Math.random() * 60 * 864e5).toISOString(), last_seen: null });
   const users = [mk('u-admin', 'Demo Admin', '+971500000001', 'admin@demo.lcl', 'admin'), mk('u-owner', 'Demo Owner', '+971500000002', 'owner@demo.lcl', 'team_owner', 'INDIAA'),
@@ -444,6 +466,12 @@ function demoApi() {
     async activity() { return { logins_today: 37, online_now: 6, eligible_today: 37, gold_today: 84.2917, active: [{ name: 'Fahad', days: 14 }, { name: 'Shibili', days: 13 }] }; },
     async notices() { return [{ id: 1, kind: 'update', title: '🚀 LCL Season 09 Major Updates', body: '✅ New Gold Mining System\n✅ Birthday Reward Pools', starts_at: new Date().toISOString(), unread: true, show: !sessionStorage.getItem('demo-n') }]; },
     async noticeMark() { sessionStorage.setItem('demo-n', '1'); }, async noticeAdd() { return 1; },
+    async notifs() { return DN; }, async notifUnread() { return DN.filter(n => !n.read).length; },
+    async notifMark(ids, a) { DN.forEach((n, i) => { if (!ids || ids.includes(n.id)) { if (a === 'read') n.read = true; if (a === 'unread') n.read = false; if (a === 'delete') DN.splice(i, 1); } }); },
+    async notifPrefs() { return DP; }, async setNotifPrefs(p) { Object.assign(DP, p); return DP; },
+    async pushSubscribe() { }, async pushUnsubscribe() { }, async pushKey() { return null; }, async myDevices() { return []; }, async pushTest() { DN.unshift({ id: Date.now(), category: 'website', title: '🔔 Notifications are working!', body: 'Demo test', url: 'account.html?tab=alerts', priority: 'high', created_at: new Date().toISOString(), read: false }); }, async pushFlush() { return { sent: 0, failed: 0 }; },
+    async notifyAdmin() { return { totals: { created: DN.length }, deliveries: { ok: 0, failed: 0 }, scheduled: [], batches: [], recent_auto: [], fans: [{ id: 'demo', name: 'Demo Member', devices: 0 }] }; },
+    async notifySend(x) { return x.at ? { scheduled: 1 } : { sent: 1 }; }, async notifyCancel() { }, async maintSet() { }, async maintCancel() { }, async notifTemplates() { return []; },
     async surveyMine() { return null; }, async surveySubmit() { }, async surveyAll() { return []; },
     async coinsBoard() { return Object.entries(wal).sort((a, b) => b[1].coins - a[1].coins).map(([u, w]) => ({ name: (users.find(x => x.id === u)?.full_name || 'Member').split(' ')[0], coins: w.coins, is_me: u === me().id })); },
     async unsettled() { return []; },
@@ -536,7 +564,7 @@ async function enter() {
   } finally { S.entering = false; }
 }
 async function signOut(global, msg) {
-  Idle.stop(); S.profile = null; S.cache = {};
+  Idle.stop(); if (S.rt) { S.rt(); S.rt = null; } S.profile = null; S.cache = {};
   try { await api.logout(global); } catch (_) { }
   renderAuth('login', msg ? { msg } : {});
 }
@@ -621,9 +649,9 @@ async function onAuthForm(name, form, btn) {
 
 // ================================================================ dashboard shell
 function tabsFor(role) {
-  const t = [['home', 'Home'], ['predict', 'Predictions'], ['fantasy', 'Fantasy'], ['board', 'Leaderboard'], ['rewards', '🎁 Rewards'], ['top4', 'Top 4 pick'], ['profile', 'Profile'], ['security', 'Security']];
+  const t = [['home', 'Home'], ['predict', 'Predictions'], ['fantasy', 'Fantasy'], ['board', 'Leaderboard'], ['rewards', '🎁 Rewards'], ['top4', 'Top 4 pick'], ['alerts', '🔔 Alerts'], ['profile', 'Profile'], ['security', 'Security']];
   if (role === 'team_owner' || role === 'admin') t.splice(0, 0, ['team', role === 'admin' ? 'Teams' : 'My Team'], ['votes', 'Votes']);
-  if (role === 'admin') t.splice(0, 0, ['users', 'Users'], ['approvals', 'Approvals'], ['matches', 'Matches'], ['stats', 'Statistics'], ['log', 'Activity log']);
+  if (role === 'admin') t.splice(0, 0, ['users', 'Users'], ['approvals', 'Approvals'], ['matches', 'Matches'], ['notify', '📣 Notify'], ['stats', 'Statistics'], ['log', 'Activity log']);
   return t;
 }
 function mqRun(root) {
@@ -635,6 +663,7 @@ addEventListener('resize', () => mqRun());
 function renderDash() {
   const p = S.profile, tabs = tabsFor(p.role);
   if (!S.tab && /^#top4/.test(location.hash)) S.tab = 'top4';
+  { const q = new URLSearchParams(BOOT_SEARCH); if (!S.tab && q.get('tab')) S.tab = q.get('tab'); if (q.get('survey') && !S.svAsk) { S.svAsk = 1; setTimeout(() => { if (surveyOpen()) openSurvey(); }, 1500); } }
   if (!S.tab || !tabs.some(t => t[0] === S.tab)) S.tab = 'home';
   const firstUser = tabs.findIndex(t => t[0] === 'predict');
   app.innerHTML = `<header class="top"><a class="logo" href="${esc(CFG.siteUrl)}" title="Back to LCL site"><img src="${LOGO}" alt=""><b>LCL <em>Account</em></b></a>
@@ -643,7 +672,7 @@ function renderDash() {
     <nav class="tabs" role="tablist">${tabs.map((t, i) => `${i === firstUser && i ? '<span class="sep"></span>' : ''}<button role="tab" data-act="tab" data-v="${t[0]}" class="${t[0] === S.tab ? 'on' : ''}" aria-selected="${t[0] === S.tab}">${t[1]}</button>`).join('')}</nav>
     <div class="ticker" hidden><div class="tk-in" data-ticker></div></div>
     <main id="view"></main>`;
-  showTab(); tickerLoad(); noticeCount();
+  showTab(); tickerLoad(); noticeCount(); rtStart(); pushSync();
 }
 async function showTab() {
   $$('.tabs button').forEach(b => { const on = b.dataset.v === S.tab; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); if (on) b.scrollIntoView({ inline: 'nearest', block: 'nearest' }); });
@@ -839,8 +868,9 @@ VIEWS.home = async () => {
       <button class="btn wide" style="margin-top:14px" disabled>Redeem rewards · opens later</button>
     </section>
 
-    <section class="pcard"><h3>Notifications</h3><p class="sub">Preferences are saved on this device. Alerts are not sent yet.</p>
-      ${NOTIF.map(([k, t, d]) => `<label class="srow"><span><b style="font-weight:600">${esc(t)}</b><br><span class="faint small">${esc(d)}</span></span><input type="checkbox" data-act="notif" data-v="${k}" ${np[k] !== false ? 'checked' : ''} aria-label="${esc(t)}"></label>`).join('')}
+    <section class="pcard"><h3>🔔 Notifications</h3><p class="sub">Match, fantasy, prediction and reward alerts on your phone — even when LCL is closed.</p>
+      ${kv([['This device', PUSH.supported() && PUSH.perm() === 'granted' && ls.get('lcl.pushEp') ? '✅ On' : PUSH.ios && !PUSH.standalone() ? 'Install the app first' : 'Off']])}
+      <button class="btn gold wide" style="margin-top:14px" data-act="tab" data-v="alerts">Open notification settings</button>
     </section>
   </div>
 
@@ -1206,7 +1236,7 @@ async function refreshWallet(announce) {
   let w = null; try { w = await api.wallet(); } catch (_) { return null; }
   if (!w) return null; S.wallet = w; $$('[data-coins]').forEach(e => { e.textContent = c4(w.coins); }); $$('[data-dia]').forEach(e => { e.textContent = w.diamonds || 0; }); $$('.coinchip').forEach(e => { e.hidden = false; });
   if (announce !== false) { if (w.welcome) toast('🎁 Welcome! You got 10.0000 free gold coins for fantasy contests', 'ok');
-    (async () => { try { await api.celebrate(); } catch (_) { } try { if (await api.claimPools()) { await refreshWallet(false); coinRain(); } } catch (_) { } await showGifts(); showNotices(); maybeSurvey(); })(); }
+    (async () => { try { await api.celebrate(); } catch (_) { } try { if (await api.claimPools()) { await refreshWallet(false); coinRain(); } } catch (_) { } await showGifts(); showNotices(); maybeSurvey(); pushPrompt(); })(); }
   bonusTick();
   return w;
 }
@@ -1533,8 +1563,10 @@ async function tickerLoad() {
 }
 // notification center
 async function noticeCount() {
-  const ns = await api.notices().catch(() => []), n = ns.filter(x => x.unread).length;
-  $$('[data-nc]').forEach(e => { e.textContent = n; e.hidden = !n; }); return ns;
+  const [ns, nu] = await Promise.all([api.notices().catch(() => []), api.notifUnread ? api.notifUnread().catch(() => 0) : 0]), n = ns.filter(x => x.unread).length + (+nu || 0);
+  $$('[data-nc]').forEach(e => { e.textContent = n > 99 ? '99+' : n; e.hidden = !n; });
+  try { if (navigator.setAppBadge) n ? navigator.setAppBadge(n) : navigator.clearAppBadge(); } catch (_) { }
+  return ns;
 }
 async function openNotices(all) {
   const ns = await noticeCount(), list = all ? ns : ns.filter(x => x.show);
@@ -1642,7 +1674,7 @@ async function gamesClick(act, el, v) {
   if (act === 'gsave') { const m = el.dataset.m, d = G.draft[m]; busy(el, true); await api.savePrediction({ match_id: m, pick: d.pick, potm: d.potm || null, top_bat: d.top_bat || null, top_bowl: d.top_bowl || null }); delete G.draft[m]; toast('Your picks are saved', 'ok'); showTab(); return true; }
   if (act === 'claim') { await claimBonus(el); return true; }
   if (act === 'coins') { S.tab = 'rewards'; showTab(); return true; }
-  if (act === 'notices') { await openNotices(true); return true; }
+  if (act === 'notices') { await openBell(); return true; }
   if (act === 'poolfans') { const rows = await api.poolFans(v).catch(e => { toast(e.message, 'err'); return null; }); if (rows) await modal(`<h4>Eligible fans · ${esc(el.dataset.n || '')}</h4><div class="list" style="max-height:55vh;overflow:auto">${rows.length ? rows.map(r => `<div class="kvl"><span>${esc(r.name)}</span><span>${r.entries} entr${r.entries === 1 ? 'y' : 'ies'}${r.paid != null ? ` · paid 🪙${c4(r.paid)}` : ''}</span></div>`).join('') : '<p class="faint">No eligible fans yet.</p>'}</div><button class="btn" data-v="ok">Close</button>`); return true; }
   if (act === 'poolset') { const cur = el.dataset; const r = await modal(`<h4>Edit pool</h4><p class="muted small">${esc(cur.n)}</p><label class="fld"><span>Amount (gold coins)</span><input name="amt" type="number" min="0" step="0.0001" value="${esc(cur.a)}"></label><label class="fld"><span><input type="checkbox" name="en" ${cur.e === '1' ? 'checked' : ''}> Enabled</span></label><div class="row"><button class="btn" data-v="">Cancel</button><button class="btn gold" data-v="1">Save</button></div>`, { collect: m => ({ amt: +$('[name=amt]', m).value, en: $('[name=en]', m).checked }) });
     if (r && r.v) { try { await api.poolSet(v, r.amt, r.en); toast('Pool saved ✓', 'ok'); showTab(); } catch (e) { toast(e.message, 'err'); } } return true; }
@@ -2052,6 +2084,7 @@ app.addEventListener('click', async e => {
   if (act === 'google') { const rb = $('[name=remember]'); if (rb) REM.set(rb.checked); busy(el, true); try { await api.loginGoogle(); } catch (err) { toast(err.message, 'err'); busy(el, false); } return; }
   if (act === 'logout') return signOut(false);
   if (act === 'logoutall') { if (await confirmBox('Sign out everywhere?', 'You’ll be signed out on every phone and computer, including this one.', 'Sign out all', 'red')) signOut(true, 'You’ve been signed out of all devices.'); return; }
+  if (S.profile && notifyClick(act, el, v)) return;
   if (act === 'tab') { S.tab = v; window.scrollTo({ top: 0, behavior: 'smooth' }); return showTab(); }
   if (act === 'follow') {
     const f = followed(), i = f.indexOf(v);
@@ -2180,5 +2213,246 @@ document.addEventListener('click', async e => {
     catch (err) { toast(err.message, 'err'); }
   }, { capture: true, once: true });
 }, true);
+
+
+// ================================================================ notifications: bell, inbox, phone push, settings, admin
+const NCAT = { match: ['🏏', 'Matches'], fantasy: ['🏆', 'Fantasy'], prediction: ['🎯', 'Predictions'], gold: ['🪙', 'Gold mining'], birthday: ['🎂', 'Birthday rewards'], festival: ['🎄', 'Festival rewards'], leaderboard: ['📊', 'Leaderboard'], tournament: ['📢', 'Announcements'], website: ['🌐', 'Website updates'] };
+const NFILTER = [['all', 'All'], ['match', 'Matches'], ['fantasy', 'Fantasy'], ['prediction', 'Predictions'], ['reward', 'Rewards'], ['news', 'Announcements']];
+const nIn = (c, f) => f === 'all' || f === c || (f === 'reward' && ['gold', 'birthday', 'festival', 'leaderboard'].includes(c)) || (f === 'news' && ['tournament', 'website'].includes(c));
+const NPREF = [['match', '🏏 Match alerts', 'Match starting soon, started, results'], ['fantasy', '🏆 Fantasy alerts', 'Contest ready, locked, adjusted, substitutes, prizes'], ['prediction', '🎯 Prediction alerts', 'Opening, closing soon, unlocked, your points'], ['gold', '🪙 Gold mining alerts', 'When your mine is full'], ['birthday', '🎂 Birthday rewards', 'Birthday & anniversary pools'], ['festival', '🎄 Festival rewards', 'Christmas, New Year and event pools'], ['leaderboard', '📊 Leaderboard updates', 'Rank changes and projected prize'], ['tournament', '📢 Tournament announcements', 'News from the LCL admin'], ['website', '🌐 Website updates', 'New features, maintenance, survey']];
+const NPAGES = [['index.html', '🏠 LCL website'], ['account.html?tab=alerts', '🔔 Notifications'], ['account.html?tab=fantasy', '🏆 Fantasy'], ['account.html?tab=predict', '🎯 Predictions'], ['account.html?tab=rewards', '🎁 Rewards'], ['account.html?tab=board', '📊 Leaderboard'], ['account.html?tab=top4', '🏅 Top 4 pick'], ['account.html?survey=1', '⭐ Survey']];
+const NAUD = [['all', 'All registered fans'], ['selected', 'Selected fans'], ['fantasy', 'Fantasy participants (30 days)'], ['prediction', 'Prediction participants (30 days)'], ['contest', 'Contest participants (30 days)'], ['reward', 'Fans eligible for current rewards'], ['push', 'Fans who enabled phone notifications']];
+const PUSH = {
+  inClaude: !!(window.claude && window.claude.use) || /claudeusercontent|claude\.ai/.test(location.host),
+  ios: /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1),
+  standalone: () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true,
+  supported() { return !this.inClaude && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && (location.protocol === 'https:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname)); },
+  perm: () => ('Notification' in window ? Notification.permission : 'unsupported')
+};
+const ago = t => { const s = (Date.now() - Date.parse(t)) / 1000; return s < 60 ? 'just now' : s < 3600 ? Math.floor(s / 60) + ' min ago' : s < 86400 ? Math.floor(s / 3600) + ' h ago' : new Date(t).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }); };
+const u8 = b => { const p = '='.repeat((4 - b.length % 4) % 4), s = atob((b + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(s, c => c.charCodeAt(0)); };
+function devName() {
+  const u = navigator.userAgent, br = /Edg\//.test(u) ? 'Edge' : /SamsungBrowser/.test(u) ? 'Samsung Internet' : /Firefox\//.test(u) ? 'Firefox' : /Chrome\//.test(u) ? 'Chrome' : /Safari\//.test(u) ? 'Safari' : 'Browser';
+  const os = /iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) || (PUSH.ios && !/iPhone/.test(u)) ? 'iPad' : /Android/.test(u) ? (/Mobile/.test(u) ? 'Android phone' : 'Android tablet') : /Windows/.test(u) ? 'Windows PC' : /Mac OS X/.test(u) ? 'Mac' : /Linux/.test(u) ? 'Linux PC' : 'Device';
+  return os + ' · ' + (PUSH.standalone() ? 'LCL app' : br);
+}
+const devPlat = () => PUSH.ios ? 'ios' : /Android/.test(navigator.userAgent) ? 'android' : 'desktop';
+async function pushSub(create) {
+  const reg = (await navigator.serviceWorker.getRegistration('./')) || (await navigator.serviceWorker.register('sw.js', { scope: './' }));
+  await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub && create) { const key = await api.pushKey(); if (!key) throw new Error('Notifications are being set up — please try again in a few minutes.'); sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: u8(key) }); }
+  return sub;
+}
+async function pushSave(sub) { const j = sub.toJSON(); await api.pushSubscribe(j.endpoint, j.keys.p256dh, j.keys.auth, devName(), devPlat()); ls.set('lcl.pushEp', j.endpoint); }
+// must start inside the tap: the permission request is the first thing that happens
+function pushEnable(btn, permP) {
+  if (!PUSH.supported()) { pushHelp(); return Promise.resolve(false); }
+  const perm = permP || Notification.requestPermission();
+  busy(btn, true);
+  return (async () => {
+    try {
+      const p = await perm;
+      if (p !== 'granted') { toast(p === 'denied' ? 'Notifications are blocked for this site. Allow them in your browser or phone settings, then try again.' : 'Notifications were not allowed.', 'err'); return false; }
+      await pushSave(await pushSub(true));
+      await api.setNotifPrefs({ push: true }).catch(() => { });
+      toast('🔔 Notifications are on for this device!', 'ok'); return true;
+    } catch (e) { toast('Could not turn on notifications: ' + (e.message || e), 'err'); return false; }
+    finally { busy(btn, false); }
+  })();
+}
+// every visit: keep this device linked to whoever is signed in (only where the fan turned it on)
+async function pushSync() {
+  if (!PUSH.supported() || PUSH.perm() !== 'granted' || !ls.get('lcl.pushEp')) return;
+  try { const sub = await pushSub(true); if (sub) await pushSave(sub); } catch (_) { }
+}
+async function pushOff() {
+  const sub = PUSH.supported() ? await pushSub(false).catch(() => null) : null;
+  if (sub) { await api.pushUnsubscribe(sub.endpoint).catch(() => { }); await sub.unsubscribe().catch(() => { }); }
+  ls.set('lcl.pushEp', ''); toast('Notifications turned off on this device.', 'ok');
+}
+async function pushHere() { if (!PUSH.supported() || PUSH.perm() !== 'granted') return false; const s = await pushSub(false).catch(() => null); return !!s && s.endpoint === ls.get('lcl.pushEp'); }
+function iosGuide() {
+  const st = (n, t) => `<li><span class="ig-n">${n}</span><span>${t}</span></li>`;
+  return modal(`<div class="ig"><div class="ig-top"><img src="data/app/icon-180.png" alt=""><div><h4>📱 Install LCL on your iPhone</h4><p class="faint small">Enjoy the complete LCL experience with instant notifications about matches, fantasy contests, predictions, gold rewards and announcements.</p></div></div>
+    <ol class="ig-s">${st(1, 'Open <b>lcl-league.github.io/lcl-league</b> in <b>Safari</b>.')}${st(2, 'Tap the <b>Share</b> button <span class="ig-ic">⬆︎</span> at the bottom of the screen.')}${st(3, 'Scroll and choose <b>Add to Home Screen</b> ➕.')}${st(4, 'Tap <b>Add</b> to install the LCL app.')}${st(5, 'Open <b>LCL</b> from your Home Screen.')}${st(6, 'Sign in (the app has its own sign-in).')}${st(7, 'Open <b>🔔 Alerts</b> and tap <b>Enable notifications</b>.')}${st(8, 'Tap <b>Allow</b>.')}</ol>
+    <p class="faint small">Needs iOS 16.4 or later. Notifications then appear on your lock screen and in Notification Centre, even when LCL is closed.</p>
+    <div class="row"><button class="btn" data-v="later">Maybe later</button><button class="btn gold" data-v="ok">Got it</button></div></div>`);
+}
+function pushHelp() {
+  if (PUSH.inClaude) return modal(`<h4>🔔 Phone notifications</h4><p class="muted">Open the LCL website to turn on notifications:<br><b>https://lcl-league.github.io/lcl-league/account.html?tab=alerts</b></p><div class="row"><button class="btn gold" data-v="ok">OK</button></div>`);
+  if (PUSH.ios && !PUSH.standalone()) return iosGuide();
+  return modal(`<h4>🔔 This browser can’t show notifications</h4><p class="muted">Open LCL in <b>Chrome</b>, <b>Edge</b>, <b>Samsung Internet</b>, <b>Firefox</b> or <b>Safari</b> (not inside WhatsApp or another app) and try again:<br><b>https://lcl-league.github.io/lcl-league/account.html?tab=alerts</b></p><div class="row"><button class="btn gold" data-v="ok">OK</button></div>`);
+}
+// after sign-in: invite once every 3 days until the fan decides (never asks the browser without a tap)
+async function pushPrompt() {
+  if (PUSH.inClaude || api.mode === 'demo') return;
+  if (Date.now() - +(ls.get('lcl.pushLater') || 0) < 3 * 864e5) return;
+  const guide = PUSH.ios && !PUSH.standalone();
+  if (!guide && (!PUSH.supported() || PUSH.perm() !== 'default')) return;
+  await new Promise(r => setTimeout(r, 8000));
+  for (let i = 0; i < 90 && document.querySelector('.modal'); i++) await new Promise(r => setTimeout(r, 1000));
+  if (document.querySelector('.modal') || !S.session) return;
+  ls.set('lcl.pushLater', String(Date.now()));
+  if (guide) return iosGuide();
+  let permP = null;
+  const r = await modal(`<div class="np-ask"><div class="np-bell">🔔</div><h4>NEVER MISS AN LCL MOMENT!</h4><p class="muted">Stay connected with Legendary Cricket League. Receive instant updates about:</p>
+    <ul class="np-list"><li>🏏 Upcoming matches</li><li>🏆 Fantasy results</li><li>🪙 Gold rewards</li><li>🎁 Birthday gifts</li><li>📢 Important announcements</li><li>🔥 Prediction results</li></ul>
+    <div class="row"><button class="btn" data-v="later">Maybe later</button><button class="btn gold" data-v="on" data-np>Enable notifications</button></div></div>`,
+    { onOpen: m => $('[data-np]', m).addEventListener('click', () => { permP = Notification.requestPermission(); }) });
+  if (r === 'on') { await pushEnable(null, permP); }
+}
+// bell + app badge
+async function bellRing() { $$('.bell').forEach(b => { b.classList.remove('ring'); void b.offsetWidth; b.classList.add('ring'); }); }
+function nGo(url) {
+  const u = String(url || '');
+  const t = /account\.html\?tab=([a-z0-9]+)/.exec(u);
+  if (/survey=1/.test(u)) { if (typeof openSurvey === 'function' && surveyOpen()) return openSurvey(); S.tab = 'rewards'; return showTab(); }
+  if (t) { const tabs = tabsFor(S.profile.role).map(x => x[0]); S.tab = tabs.includes(t[1]) ? t[1] : 'alerts'; window.scrollTo({ top: 0, behavior: 'smooth' }); return showTab(); }
+  if (u) location.href = u;
+}
+const nItem = (n, small) => { const [ic, cat] = NCAT[n.category] || ['🔔', 'Update'];
+  return `<div class="nt-i${n.read ? '' : ' new'}${n.priority === 'high' ? ' hi' : ''}" data-nid="${n.id}"><button class="nt-main" data-act="nopen" data-v="${n.id}"><span class="nt-ic">${ic}</span><span class="nt-t"><b>${esc(n.title)}</b><span class="nt-b">${esc(n.body)}</span><span class="nt-m">${esc(cat)} · ${ago(n.created_at)}</span></span></button>
+    ${small ? '' : `<span class="nt-a"><button class="lnk" data-act="nread" data-v="${n.id}" title="${n.read ? 'Mark as unread' : 'Mark as read'}">${n.read ? '◯ Unread' : '✓ Read'}</button><button class="lnk" data-act="ndel" data-v="${n.id}" title="Delete">🗑 Delete</button></span>`}</div>`; };
+async function openBell() {
+  const [list, ns] = await Promise.all([api.notifs(25).catch(() => []), api.notices().catch(() => [])]);
+  S.cache.nlist = list; const ann = ns.filter(x => x.unread).length;
+  const r = await modal(`<div class="nt-panel"><div class="nt-h"><h4>🔔 Notifications</h4><button class="lnk" data-v="all">Mark all as read</button></div>
+    ${ann ? `<button class="nt-ann" data-v="ann">📢 ${ann} announcement${ann === 1 ? '' : 's'} from LCL · open</button>` : ''}
+    <div class="nt-list">${list.length ? list.slice(0, 25).map(n => nItem(n, true).replace('data-act="nopen"', 'data-v="o' + n.id + '"')).join('') : '<p class="faint" style="text-align:center;padding:24px 0">You’re all caught up 🎉</p>'}</div>
+    <div class="row"><button class="btn" data-v="set">⚙️ Settings & history</button><button class="btn gold" data-v="">Close</button></div></div>`);
+  if (r === 'all') { await api.notifMark(null, 'read').catch(() => { }); noticeCount(); if (S.tab === 'alerts') showTab(); return; }
+  if (r === 'ann') return openNotices(true);
+  if (r === 'set') { S.tab = 'alerts'; return showTab(); }
+  if (r && r[0] === 'o') { const n = list.find(x => String(x.id) === r.slice(1)); await api.notifMark([+r.slice(1)], 'read').catch(() => { }); noticeCount(); if (n) nGo(n.url); }
+}
+function rtStart() {
+  if (S.rt || !api.onNotif || !S.profile) return;
+  S.rt = api.onNotif(S.profile.id, n => {
+    noticeCount(); bellRing();
+    if (!document.hidden) toast(`${(NCAT[n.category] || ['🔔'])[0]} ${n.title}`, 'ok');
+    if (S.tab === 'alerts' && !document.querySelector('.modal')) showTab();
+  });
+}
+if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.type === 'lcl-push' && S.profile) { noticeCount(); bellRing(); } });
+
+// ---- 🔔 Alerts tab: phone notifications, settings, history
+VIEWS.alerts = async () => {
+  const [prefs, list, devs, here] = await Promise.all([api.notifPrefs().catch(() => null), api.notifs(200).catch(() => []), api.myDevices().catch(() => []), pushHere().catch(() => false)]);
+  S.cache.nlist = list; const f = S.cache.nf || 'all', shown = list.filter(n => nIn(n.category, f)), unread = list.filter(n => !n.read).length;
+  const perm = PUSH.perm(), canInstall = !!window.__lclInstall && !PUSH.standalone();
+  let state;
+  if (PUSH.inClaude) state = `<p class="muted">Turn on phone notifications on the LCL website: <b>https://lcl-league.github.io/lcl-league/account.html?tab=alerts</b></p>`;
+  else if (PUSH.ios && !PUSH.standalone()) state = `<p class="muted">On iPhone, notifications work in the installed LCL app (iOS 16.4 or later).</p><button class="btn gold" data-act="nios">📱 How to install LCL on iPhone</button>`;
+  else if (!PUSH.supported()) state = `<p class="muted">This browser can’t show notifications. Open LCL in Chrome, Edge, Samsung Internet, Firefox or Safari (not inside WhatsApp).</p><button class="btn" data-act="nhelp">Help</button>`;
+  else if (perm === 'denied') state = `<p class="muted"><b>Notifications are blocked</b> for this site. ${PUSH.ios ? 'Open iPhone <b>Settings → Notifications → LCL</b> and allow them.' : 'Tap the 🔒 lock or ⓘ icon next to the address, choose <b>Notifications → Allow</b>, then reload.'}</p>`;
+  else if (here && prefs && prefs.push !== false) state = `<p class="np-on">✅ Notifications are <b>ON</b> for this device</p><div class="row" style="justify-content:flex-start"><button class="btn gold" data-act="ntest">Send me a test</button><button class="btn" data-act="noff">Turn off on this device</button></div>`;
+  else state = `<p class="muted">Get match, fantasy, prediction and reward alerts on this device, even when LCL is closed.</p><button class="btn gold" data-act="non">🔔 Enable notifications</button>`;
+  const pushCard = `<section class="sec glass np-card"><h3>📲 Phone & computer notifications</h3>${state}
+    ${canInstall ? `<button class="btn" data-act="ninstall" style="margin-top:10px">📲 Install the LCL app</button>` : ''}
+    ${!PUSH.ios ? `<p class="faint small" style="margin-top:10px">iPhone user? <button class="lnk" data-act="nios">See the iPhone install guide</button></p>` : ''}
+    ${devs.length ? `<details class="wal-h"><summary>Your devices (${devs.length})</summary><div class="list">${devs.map(d => `<div class="kvl"><span>${esc(d.device || 'Device')}</span><span class="faint small">${d.last_ok_at ? 'last alert ' + ago(d.last_ok_at) : 'added ' + ago(d.created_at)}</span></div>`).join('')}</div></details>` : ''}</section>`;
+  const setCard = prefs ? `<section class="sec glass"><h3>⚙️ My notification settings</h3><p class="faint small">Choose which notifications you receive. Applies to the bell and your devices.</p>
+    ${NPREF.map(([k, t, d]) => `<label class="srow"><span><b style="font-weight:600">${t}</b><br><span class="faint small">${d}</span></span><input type="checkbox" data-act="npref" data-v="${k}" ${prefs[k] !== false ? 'checked' : ''} aria-label="${esc(t)}"></label>`).join('')}
+    <div class="row" style="justify-content:flex-start;margin-top:10px"><button class="btn" data-act="nall" data-v="1">✅ Enable all</button><button class="btn" data-act="nall" data-v="0">Disable all</button></div></section>` : '';
+  const hist = `<section class="sec glass nt-hist"><div class="nt-h"><h3>🕘 Notification history</h3>${unread ? `<button class="lnk" data-act="nreadall">Mark all as read (${unread})</button>` : ''}</div>
+    <div class="nt-f">${NFILTER.map(([k, t]) => `<button class="chip${k === f ? ' on' : ''}" data-act="nf" data-v="${k}">${t}</button>`).join('')}</div>
+    <div class="nt-list">${shown.length ? shown.map(n => nItem(n)).join('') : '<p class="faint" style="padding:16px 0">Nothing here yet.</p>'}</div></section>`;
+  return hero('🔔 Notifications', 'Matches, fantasy, predictions and rewards — straight to your phone.') + `<div class="grid">${pushCard}${setCard}</div>${hist}`;
+};
+
+// ---- 📣 admin: notification management
+VIEWS.notify = async () => {
+  const [o, tpl] = await Promise.all([api.notifyAdmin(), api.notifTemplates().catch(() => [])]);
+  S.cache.nadm = o; S.cache.ntpl = tpl;
+  const T = o.totals || {}, D = o.deliveries || {}, fans = o.fans || [], devN = fans.reduce((a, x) => a + (+x.devices || 0), 0), fanN = fans.filter(x => +x.devices > 0).length;
+  const st = (ic, v, l) => `<div class="pcard stat"><span class="ic">${ic}</span><div class="v">${v}</div><div class="l">${l}</div></div>`;
+  const today = new Date(Date.now() + 5.5 * 36e5).toISOString().slice(0, 10), mt = o.maintenance || {};
+  const istD = t => t ? new Date(Date.parse(t) + 5.5 * 36e5).toISOString() : '';
+  const form = `<section class="sec glass na-form"><h3>📣 Send a notification</h3>
+    <label class="fld"><span>Start from a template</span><select class="inp" data-act="ntpl"><option value="">— none —</option>${tpl.map(t => `<option value="${esc(t.id)}">${esc(t.title)}</option>`).join('')}</select></label>
+    <label class="fld"><span>Notification title</span><input class="inp" name="nt" maxlength="120" placeholder="🏏 MATCH STARTING SOON!"></label>
+    <label class="fld"><span>Notification message</span><textarea class="inp" name="nb" rows="3" maxlength="600" placeholder="Write the message fans will see"></textarea></label>
+    <div class="na-2"><label class="fld"><span>Category</span><select class="inp" name="nc">${Object.entries(NCAT).map(([k, [i, t]]) => `<option value="${k}"${k === 'tournament' ? ' selected' : ''}>${i} ${t}</option>`).join('')}</select></label>
+    <label class="fld"><span>Priority</span><select class="inp" name="np"><option value="normal">Normal</option><option value="high">High (wakes the phone)</option><option value="low">Low</option></select></label></div>
+    <label class="fld"><span>Target audience</span><select class="inp" name="na" data-act="naud">${NAUD.map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select></label>
+    <div class="na-fans" hidden><input class="inp" data-act="nfsearch" placeholder="Search fans…"><div class="na-fl">${fans.map(x => `<label class="check"><input type="checkbox" name="nu" value="${esc(x.id)}"> <span>${esc(x.name)}${+x.devices ? ' 📲' : ''}</span></label>`).join('')}</div></div>
+    <label class="fld"><span>Destination page (opens on tap)</span><select class="inp" name="nd">${NPAGES.map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select></label>
+    <div class="na-2"><label class="fld"><span>Scheduled date (IST, optional)</span><input class="inp" type="date" name="ndt" min="${today}"></label><label class="fld"><span>Scheduled time (IST)</span><input class="inp" type="time" name="ntm"></label></div>
+    <label class="check"><input type="checkbox" name="npop"> <span>Also show as a popup after sign-in (for 7 days)</span></label>
+    <div class="row na-btns"><button class="btn" data-act="nprev">👁 Preview</button><button class="btn" data-act="nreset">Cancel</button><button class="btn" data-act="nsend" data-v="sched">🗓 Schedule</button><button class="btn gold" data-act="nsend" data-v="now">🚀 Send now</button></div></section>`;
+  const maint = `<section class="sec glass na-form"><h3>⚙ Website maintenance</h3><p class="faint small">Fans get a notice 3 hours before, when it starts and when it ends. The website shows the banner and the maintenance screen at these times.</p>
+    ${mt.from && !mt.cancelled && Date.parse(mt.to) > Date.now() ? `<p class="np-on">🛠 Planned: <b>${new Date(mt.from).toLocaleString([], { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })} – ${new Date(mt.to).toLocaleTimeString([], { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' })} IST</b> <button class="lnk" data-act="nmcancel">Cancel it</button></p>` : ''}
+    <div class="na-2"><label class="fld"><span>Maintenance date (IST)</span><input class="inp" type="date" name="md" min="${today}" value="${mt.from && Date.parse(mt.to) > Date.now() ? istD(mt.from).slice(0, 10) : ''}"></label><label class="fld"><span>Affected services</span><input class="inp" name="ms" placeholder="e.g. Fantasy, Predictions" value="${esc(mt.services || '')}"></label></div>
+    <div class="na-2"><label class="fld"><span>Start time (IST)</span><input class="inp" type="time" name="ma"></label><label class="fld"><span>End time (IST)</span><input class="inp" type="time" name="mb"></label></div>
+    <label class="fld"><span>Message</span><textarea class="inp" name="mm" rows="2" placeholder="Our website will undergo scheduled maintenance. Some features may be temporarily unavailable. We appreciate your patience."></textarea></label>
+    <div class="row na-btns"><button class="btn gold" data-act="nmaint">Save maintenance</button></div></section>`;
+  const sch = (o.scheduled || []).filter(s => s.status === 'scheduled');
+  const lists = `<section class="sec glass"><h3>🗓 Scheduled (${sch.length})</h3>${sch.length ? `<div class="list">${sch.map(s => `<div class="kvl"><span><b>${esc(s.title)}</b><br><span class="faint small">${new Date(s.send_at).toLocaleString([], { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })} IST · ${esc((NAUD.find(a => a[0] === s.audience) || [0, s.audience])[1])}</span></span><button class="btn sm" data-act="ncancel" data-v="${s.id}">Cancel</button></div>`).join('')}</div>` : '<p class="faint">Nothing scheduled.</p>'}</section>
+    <section class="sec glass"><h3>📤 Sent by admin</h3>${(o.batches || []).length ? `<table class="t4-board"><thead><tr><th>Notification</th><th>To</th><th>📲 Pushed</th><th>👀 Opened</th><th>⚠ Failed</th></tr></thead><tbody>${o.batches.map(b => `<tr><td class="nmc"><b>${esc(b.title)}</b><br><span class="faint small">${ago(b.at)}</span></td><td>${b.recipients}</td><td>${b.pushed}</td><td>${b.opened}</td><td>${b.failed}</td></tr>`).join('')}</tbody></table>` : '<p class="faint">Nothing sent yet.</p>'}</section>`;
+  const auto = `<section class="sec glass"><h3>🤖 Automatic notifications (last 3 days)</h3>${(o.recent_auto || []).length ? `<div class="list">${o.recent_auto.map(a => `<div class="kvl"><span>${(NCAT[a.category] || ['🔔'])[0]} ${esc(a.title)}</span><span class="faint small">${a.n} fan${a.n === 1 ? '' : 's'} · ${ago(a.at)}</span></div>`).join('')}</div>` : '<p class="faint">None yet.</p>'}</section>
+    <section class="sec glass"><h3>📲 Registered devices & permission</h3><table class="t4-board"><thead><tr><th>Fan</th><th>Devices</th><th>Type</th><th>Last alert</th><th>Push</th></tr></thead><tbody>${fans.map(x => `<tr><td class="nmc">${esc(x.name)}</td><td>${x.devices}</td><td>${esc(x.platforms || '—')}</td><td>${x.last_ok ? ago(x.last_ok) : '—'}</td><td>${+x.devices ? (x.push_on ? '✅ On' : '⏸ Off') : '<span class="faint">Not enabled</span>'}</td></tr>`).join('')}</tbody></table></section>`;
+  return hero('📣 Notification management', 'Send, schedule and track notifications to every LCL fan.') +
+    `<div class="stats-row">${st('🔔', T.created || 0, 'Notifications created')}${st('🗓', sch.length, 'Scheduled')}${st('📲', D.ok || 0, 'Successful deliveries')}${st('⚠️', D.failed || 0, 'Failed deliveries')}${st('📱', devN, `Devices (${fanN} fans)`)}</div>
+    <div class="grid">${form}${maint}</div><div class="grid">${lists}</div><div class="grid">${auto}</div>`;
+};
+function nForm() {
+  const v = $('#view'), q = n => $(`[name=${n}]`, v);
+  const d = q('ndt').value, t = q('ntm').value;
+  return { title: q('nt').value.trim(), body: q('nb').value.trim(), category: q('nc').value, audience: q('na').value, users: $$('[name=nu]:checked', v).map(x => x.value),
+    url: q('nd').value, priority: q('np').value, popup: q('npop').checked, at: d ? new Date(`${d}T${t || '09:00'}:00+05:30`).toISOString() : null };
+}
+function nPreview(x) {
+  return modal(`<h4>👁 Preview</h4><div class="np-prev"><div class="np-ph"><img src="data/app/icon-192.png" alt=""><div><b>LCL · now</b><strong>${esc(x.title || 'Title')}</strong><span>${esc(x.body || 'Message')}</span></div></div></div>
+    <p class="faint small">Category: ${(NCAT[x.category] || ['', ''])[1]} · To: ${esc((NAUD.find(a => a[0] === x.audience) || ['', ''])[1])}${x.audience === 'selected' ? ` (${x.users.length})` : ''} · Opens: ${esc((NPAGES.find(a => a[0] === x.url) || ['', x.url])[1])}${x.at ? ` · Sends ${new Date(x.at).toLocaleString([], { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })} IST` : ''}</p>
+    <div class="row"><button class="btn gold" data-v="ok">Close</button></div>`);
+}
+// clicks for notifications (called first, so "Enable" asks the browser inside the tap)
+function notifyClick(act, el, v) {
+  if (act === 'non') return pushEnable(el).then(() => showTab()), true;
+  if (act === 'noff') return pushOff().then(() => showTab()), true;
+  if (act === 'nios') return iosGuide(), true;
+  if (act === 'nhelp') return pushHelp(), true;
+  if (act === 'ninstall') { const p = window.__lclInstall; if (p) { p.prompt(); p.userChoice.finally(() => { window.__lclInstall = null; showTab(); }); } return true; }
+  if (act === 'ntest') { busy(el, true); api.pushTest().then(() => api.pushFlush()).then(() => toast('Test sent — it should appear in a few seconds.', 'ok')).catch(e => toast(e.message, 'err')).finally(() => { busy(el, false); noticeCount(); }); return true; }
+  if (act === 'npref') { api.setNotifPrefs({ [v]: el.checked }).then(() => toast(`${el.checked ? 'On' : 'Off'}: ${(NPREF.find(p => p[0] === v) || ['', ''])[1]}`, 'ok')).catch(e => { el.checked = !el.checked; toast(e.message, 'err'); }); return true; }
+  if (act === 'nall') { const on = v === '1'; api.setNotifPrefs(Object.fromEntries(NPREF.map(p => [p[0], on]))).then(() => { toast(on ? 'All notifications on' : 'All notifications off', 'ok'); showTab(); }).catch(e => toast(e.message, 'err')); return true; }
+  if (act === 'nf') { S.cache.nf = v; showTab(); return true; }
+  if (act === 'nreadall') { api.notifMark(null, 'read').then(() => { noticeCount(); showTab(); }); return true; }
+  if (act === 'nread') { const n = (S.cache.nlist || []).find(x => String(x.id) === v); api.notifMark([+v], n && n.read ? 'unread' : 'read').then(() => { noticeCount(); showTab(); }); return true; }
+  if (act === 'ndel') { api.notifMark([+v], 'delete').then(() => { const r = el.closest('.nt-i'); if (r) r.remove(); noticeCount(); toast('Deleted', 'ok'); }); return true; }
+  if (act === 'nopen') { const n = (S.cache.nlist || []).find(x => String(x.id) === v); api.notifMark([+v], 'read').catch(() => { }).then(() => noticeCount()); if (n) { if (n.url && !/tab=alerts/.test(n.url)) nGo(n.url); else modal(`<h4>${esc(n.title)}</h4><p class="muted">${esc(n.body)}</p><p class="faint small">${ago(n.created_at)}</p><div class="row"><button class="btn gold" data-v="ok">Close</button></div>`).then(() => showTab()); } return true; }
+  // admin
+  if (act === 'nprev') { nPreview(nForm()); return true; }
+  if (act === 'nreset') { showTab(); return true; }
+  if (act === 'nsend') {
+    const x = nForm(); if (!x.title || !x.body) { toast('Write a title and a message.', 'err'); return true; }
+    if (v === 'sched' && !x.at) { toast('Choose the scheduled date and time (IST).', 'err'); return true; }
+    if (v === 'now') x.at = null;
+    if (x.audience === 'selected' && !x.users.length) { toast('Tick at least one fan.', 'err'); return true; }
+    (async () => {
+      const who = x.audience === 'selected' ? `${x.users.length} selected fan${x.users.length === 1 ? '' : 's'}` : (NAUD.find(a => a[0] === x.audience) || ['', ''])[1].toLowerCase();
+      if (!await confirmBox(x.at ? 'Schedule this notification?' : 'Send this notification now?', `“${x.title}” to ${who}${x.at ? ' on ' + new Date(x.at).toLocaleString([], { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) + ' IST' : ''}.`, x.at ? 'Schedule' : 'Send now', 'gold')) return;
+      busy(el, true);
+      try { const r = await api.notifySend(x); if (r.scheduled) toast('Scheduled ✓', 'ok'); else { toast(`Sent to ${r.sent} fan${r.sent === 1 ? '' : 's'} ✓ — delivering to phones…`, 'ok'); const d = await api.pushFlush(); if (d) toast(`📲 Delivered to ${d.sent} device${d.sent === 1 ? '' : 's'}${d.failed ? `, ${d.failed} failed` : ''}`, 'ok'); } showTab(); }
+      catch (e) { toast(e.message, 'err'); } finally { busy(el, false); }
+    })(); return true;
+  }
+  if (act === 'ncancel') { api.notifyCancel(+v).then(() => { toast('Cancelled', 'ok'); showTab(); }).catch(e => toast(e.message, 'err')); return true; }
+  if (act === 'nmaint') {
+    const w = $('#view'), q = n => $(`[name=${n}]`, w), d = q('md').value, a = q('ma').value, b = q('mb').value;
+    if (!d || !a || !b) { toast('Choose the date, start time and end time (IST).', 'err'); return true; }
+    const A = new Date(`${d}T${a}:00+05:30`), B = new Date(`${d}T${b}:00+05:30`); if (B <= A) B.setDate(B.getDate() + 1);
+    api.maintSet(A.toISOString(), B.toISOString(), q('mm').value, q('ms').value).then(() => { toast('Maintenance saved ✓ — fans will be notified', 'ok'); showTab(); }).catch(e => toast(e.message, 'err')); return true;
+  }
+  if (act === 'nmcancel') { api.maintCancel().then(() => { toast('Maintenance cancelled', 'ok'); showTab(); }).catch(e => toast(e.message, 'err')); return true; }
+  return false;
+}
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (t.matches('[data-act=ntpl]')) { const x = (S.cache.ntpl || []).find(r => r.id === t.value); if (!x) return; const w = $('#view'); $('[name=nt]', w).value = x.title; $('[name=nb]', w).value = x.body; $('[name=nc]', w).value = x.category; if (x.url && NPAGES.some(p => p[0] === x.url)) $('[name=nd]', w).value = x.url; }
+  if (t.matches('[data-act=naud]')) { const b = $('.na-fans'); if (b) b.hidden = t.value !== 'selected'; }
+});
+document.addEventListener('input', e => { const t = e.target; if (t.matches('[data-act=nfsearch]')) { const q = t.value.toLowerCase(); $$('.na-fl label').forEach(l => { l.hidden = !!q && !l.textContent.toLowerCase().includes(q); }); } });
 
 boot();
