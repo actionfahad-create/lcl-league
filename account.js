@@ -1510,7 +1510,7 @@ VIEWS.rewards = async () => {
   const seasonSec = fanBoard ? seasonPrizeHtml(fanBoard, lb) + (admin && lb && !+lb.paid_fans ? `<div class="row" style="justify-content:center"><button type="button" class="btn sm red" data-act="payseason" data-v="${esc(lb.id)}" data-a="${lb.amount}" data-u="${fanBoard.map(r => r.who).join(',')}">Admin: pay season prizes now (after the final)</button></div>` : '') : '';
   const feedSec = `<section class="sec glass"><h3>🏅 Recent winners · last 12 hours</h3>${feed.length ? `<div class="list">${feed.map(f => `<div class="kvl"><span>✅ <b>${esc(f.name)}</b> · ${REASON[f.reason] || esc(f.reason)}</span><span class="up">+🪙${c4(f.amount)}</span></div>`).join('')}</div>` : '<p class="faint">No rewards in the last 12 hours.</p>'}</section>`;
   const histSec = `<section class="sec glass"><h3>🧾 My reward history</h3>${lg.length ? `<div class="list">${lg.slice(0, 40).map(r => `<div class="kvl"><span>${REASON[r.reason] || esc(r.reason)} <span class="faint small">${new Date(r.created_at).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</span></span><span class="${r.delta > 0 ? 'up' : 'dn'}">${r.delta > 0 ? '+' : ''}${c4(r.delta)}</span></div>`).join('')}</div>` : '<p class="faint">Nothing yet.</p>'}</section>`;
-  const sv = surveyOpen() ? `<section class="sec glass"><h3>📝 LCL survey · 12–21 Dec</h3><p>Tell us what you think of the website — 2 minutes.</p><button type="button" class="btn gold" data-act="survey">Open the survey</button></section>` : '';
+  const sv = surveyOpen() ? `<section class="sec glass"><h3>📝 LCL survey · ${SV_LABEL}</h3><p>Tell us what you think of the website — 2 minutes.</p><button type="button" class="btn gold" data-act="survey">Open the survey</button></section>` : '';
   return hero('🎁 Rewards & transparency', 'Gold mining, reward pools, season prizes and every calculation in the open.') + `<div class="grid">${mineSec}${actSec}</div>${poolSec}${seasonSec}<div class="grid">${feedSec}${histSec}</div>${sv}`;
 };
 AFTER.rewards = () => bonusTick();
@@ -1556,18 +1556,32 @@ async function celebrationPopup() {
     <p>All fans logging in today become eligible. A reward pool of <b>50.0000 gold coins</b> will be shared tomorrow.</p><p class="faint small">Come back tomorrow to claim your share.</p>
     <button class="btn gold" data-v="ok">I’m in! 🎉</button></div>`);
 }
-// survey 12–21 Dec (India time)
-const surveyOpen = () => { const t = Date.now(); return t >= Date.parse('2026-12-12T00:00:00+05:30') && t < Date.parse('2026-12-22T00:00:00+05:30'); };
-async function maybeSurvey() { if (!surveyOpen() || sessionStorage.getItem('lcl.sv')) return; const mine = await api.surveyMine().catch(() => false); if (mine === false || mine) return; sessionStorage.setItem('lcl.sv', '1'); await openSurvey(); }
+// survey 2–11 Jan 2027 (India time) — moved from 12–21 Dec
+const SV_FROM = '2026-01-02', SV_LABEL = '2–11 Jan';
+const surveyOpen = () => { const t = Date.now(); return t >= Date.parse('2027-01-02T00:00:00+05:30') && t < Date.parse('2027-01-12T00:00:00+05:30'); };
+// pops up by itself at most once every 3 days, and never again once answered
+async function maybeSurvey() {
+  if (!surveyOpen()) return; const last = +(ls.get('lcl.svLater') || 0); if (Date.now() - last < 3 * 864e5) return;
+  const mine = await api.surveyMine().catch(() => false); if (mine === false || mine) return;
+  // wait 20 s after login and until no other popup (gifts, notices, celebrations) is on screen
+  await new Promise(r => setTimeout(r, 20000));
+  for (let i = 0; i < 120 && document.querySelector('.modal'); i++) await new Promise(r => setTimeout(r, 1000));
+  if (document.querySelector('.modal') || !S.session) return;
+  ls.set('lcl.svLater', String(Date.now())); await openSurvey();
+}
 const SURVEY_Q = [['overall', 'Overall website rating'], ['fantasy', 'Fantasy experience'], ['prediction', 'Prediction experience'], ['auction', 'Auction experience'], ['performance', 'Website speed & performance']];
 async function openSurvey() {
   const prev = (await api.surveyMine().catch(() => null)) || {};
-  const sel = (k) => `<select name="${k}">${['', 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => `<option value="${n}"${String(prev[k] || '') === String(n) ? ' selected' : ''}>${n === '' ? '—' : n}</option>`).join('')}</select>`;
-  const r = await modal(`<div class="sv"><h4>📝 LCL survey</h4><p class="faint small">Rate 1 (poor) to 10 (excellent). Open 12–21 Dec.</p>${SURVEY_Q.map(([k, l]) => `<label class="fld sv-r"><span>${l}</span>${sel(k)}</label>`).join('')}
-    <label class="fld"><span>Favourite feature</span><input name="fav" maxlength="200" value="${esc(prev.fav || '')}"></label><label class="fld"><span>Feature you want next</span><input name="req" maxlength="300" value="${esc(prev.req || '')}"></label>
-    <label class="fld"><span>Comments</span><textarea name="comments" rows="2" maxlength="1000">${esc(prev.comments || '')}</textarea></label><label class="fld"><span>Suggestions</span><textarea name="suggestions" rows="2" maxlength="1000">${esc(prev.suggestions || '')}</textarea></label>
-    <div class="row"><button class="btn" data-v="">Later</button><button class="btn gold" data-v="1">Send</button></div></div>`, { collect: m => Object.fromEntries([...SURVEY_Q.map(q => q[0]), 'fav', 'req', 'comments', 'suggestions'].map(k => { const v = $(`[name=${k}]`, m).value; return [k, /^\d+$/.test(v) ? +v : v]; })) });
-  if (r && r.v) { const { v, ...a } = r; try { await api.surveySubmit(a); toast('Thank you for your feedback! 🙏', 'ok'); } catch (e) { toast(e.message, 'err'); } }
+  const rate = (k, l) => `<fieldset class="sv-q"><legend>${l}</legend><div class="sv-scale">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => `<label><input type="radio" name="${k}" value="${n}"${String(prev[k] || '') === String(n) ? ' checked' : ''}><span>${n}</span></label>`).join('')}</div></fieldset>`;
+  const r = await modal(`<div class="sv"><div class="sv-head"><h4>📝 LCL survey</h4><button type="button" class="sv-x" data-v="" aria-label="Close">✕</button></div>
+    <div class="sv-body"><p class="faint small">Tap a number: 1 = poor, 10 = excellent. Everything is optional — about 1 minute.</p>
+    ${SURVEY_Q.map(([k, l]) => rate(k, l)).join('')}
+    <label class="fld"><span>Favourite feature</span><input name="fav" maxlength="200" placeholder="e.g. Fantasy contests" value="${esc(prev.fav || '')}"></label>
+    <label class="fld"><span>Feature you want next</span><input name="req" maxlength="300" placeholder="Your idea" value="${esc(prev.req || '')}"></label>
+    <label class="fld"><span>Comments or suggestions</span><textarea name="comments" rows="3" maxlength="1000" placeholder="Anything you'd like to tell us">${esc(prev.comments || '')}</textarea></label></div>
+    <div class="sv-foot"><button class="btn" data-v="">Later</button><button class="btn gold" data-v="1">Send ✓</button></div></div>`,
+    { collect: m => Object.fromEntries([...SURVEY_Q.map(q => q[0]), 'fav', 'req', 'comments'].map(k => { const c = $(`[name=${k}]:checked`, m), i = $(`[name=${k}]`, m), v = c ? c.value : (i && i.type !== 'radio' ? i.value : ''); return [k, /^\d+$/.test(v) ? +v : v]; })) });
+  if (r && r.v) { const { v, ...a } = r; a.suggestions = prev.suggestions || ''; try { await api.surveySubmit(a); toast('Thank you for your feedback! 🙏', 'ok'); } catch (e) { toast(e.message, 'err'); } }
 }
 async function surveyResults() {
   const rows = await api.surveyAll().catch(e => { toast(e.message, 'err'); return null; }); if (!rows) return;

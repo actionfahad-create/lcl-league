@@ -492,7 +492,7 @@ create or replace function public.survey_submit(p_answers jsonb) returns void
 language plpgsql security definer set search_path = public as $$
 begin
   if not public.is_active() then raise exception 'Please sign in again.'; end if;
-  if now() < '2026-12-12 00:00+05:30' or now() >= '2026-12-22 00:00+05:30' then raise exception 'The survey is open from 12 to 21 Dec.'; end if;
+  if now() < '2027-01-02 00:00+05:30' or now() >= '2027-01-12 00:00+05:30' then raise exception 'The survey is open from 2 to 11 Jan.'; end if;
   insert into public.lcl_survey (user_id, answers) values (auth.uid(), p_answers)
   on conflict (user_id) do update set answers = excluded.answers, updated_at = now();
 end $$;
