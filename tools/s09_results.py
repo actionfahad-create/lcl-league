@@ -70,7 +70,14 @@ for m in S9:
   bats = [s for s in stats.values() if s['bat']]; bowls = [s for s in stats.values() if s['bowl']]
   mr = max([s['r'] for s in bats] or [0]); mw = max([s['w'] for s in bowls] or [0])
   potm = m.get('potm'); potm_id = (PID(a, potm) if (a, key(potm)) in pid_of else PID(b, potm)) if potm else None
-  results.append({'match': m['id'], 'ids': [fid(day, a, b), fid(day, b, a)], 'date': m['date'], 'a': a, 'b': b,
+  # link to the scheduled fixture of these two teams: STUMPS may date a late-night match the next morning
+  fday = day
+  for fx in feed.get('fixtures', []):
+    if {fx['a'], fx['b']} == {a, b}:
+      fd = fx['start'][:10]
+      if fd != day and 0 < (datetime.date.fromisoformat(day) - datetime.date.fromisoformat(fd)).days <= 1 and not any(r['date'][:10] == fd and {r['a'], r['b']} == {a, b} for r in results):
+        fday = fd
+  results.append({'match': m['id'], 'ids': [fid(fday, a, b), fid(fday, b, a)], 'date': m['date'], 'a': a, 'b': b,
     'winner': (m.get('result') or {}).get('winner'), 'text': m.get('resultText'), 'potm': potm_id,
     'top_bat': [s['id'] for s in bats if s['r'] == mr and mr > 0], 'top_bowl': [s['id'] for s in bowls if s['w'] == mw and mw > 0],
     'points': pts, 'lines': {s['id']: ({'r': s['r'], 'b': s['b']} if s['bat'] else {}) | ({'w': s['w'], 'rc': s['rc'], 'balls': s['balls']} if s['bowl'] else {}) for s in stats.values()}})
