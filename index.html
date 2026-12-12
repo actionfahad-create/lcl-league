@@ -694,7 +694,7 @@ html.cer-lock body{overflow:hidden}
 .cer-ctl button{font:600 13px "Instrument Sans",sans-serif;color:#f5f1e6;background:rgba(255,255,255,.08);border:1px solid rgba(245,241,230,.22);border-radius:999px;padding:8px 12px;cursor:pointer}
 .cer-ctl button[aria-pressed="false"]{opacity:.45;text-decoration:line-through}
 .cer-ctl .cer-skip{background:rgba(242,185,40,.14);border-color:#f2b928}
-#cer:not(.playing) .cer-skip{display:none}
+#cer.skip-wait .cer-skip{display:none}
 @media (max-width:520px){.cer-ctl button span{display:none}.cer-ctl .cer-skip{font-size:13px}}
 .cer-set{position:absolute;top:58px;right:12px;z-index:5;background:#141414;border:1px solid rgba(245,241,230,.2);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:10px;width:min(320px,calc(100% - 24px));text-align:left}
 .cer-set[hidden]{display:none}.cer-set h3{margin:0 0 4px;font-size:15px}.cer-set label{display:flex;gap:10px;align-items:center;font-size:14px}.cer-vol input{flex:1}
@@ -9817,7 +9817,7 @@ const CER = {
     ['നീ ഇല്ലാത്തത് ഒരു നഷ്ടമാണ്…', 'നിന്നെ മറക്കാൻ കഴിയാത്തത്', 'നീ നൽകിയ സ്നേഹത്തിന്റെ ആഴമാണ്…']
   ],
   st: null, timers: [], audio: null, open: false, run: 0,
-  allowSkip: false,  // no "Skip Intro" on the first 2 automatic visits; available when opened from the menu
+  allowSkip: true,   // "Skip Intro" shows 3 seconds after the ceremony opens
   launchAt: '2026-11-26T19:00:00+04:00', // official launch (8:30 PM IST) — provisional, owner will confirm
   skipAfterMin: 60
   , everyVisit: false, // plays automatically on a visitor's first visit only; afterwards from the menu
@@ -9966,7 +9966,7 @@ function cerShell() {
   el.addEventListener('click', cerClick); el.addEventListener('input', cerInput);
   document.addEventListener('keydown', e => {
     if (!CER.open) return; const tag = (e.target && e.target.tagName) || '';
-    if (CER.allowSkip && e.key === 'Escape') cerFinal();
+    if (CER.allowSkip && e.key === 'Escape' && !document.getElementById('cer').classList.contains('skip-wait')) { cerClear(); cerMarkDone(); cerClose(); }
     else if ((e.key === 'm' || e.key === 'M') && !/INPUT|TEXTAREA|SELECT/.test(tag)) { e.preventDefault(); cerSound(!CER.sound); }
   });
   return el;
@@ -9983,7 +9983,7 @@ function cerClick(e) {
   if (a === 'mute') cerSound(!CER.sound);
   else if (a === 'settings') { document.getElementById('cer-set').hidden = !document.getElementById('cer-set').hidden; }
   else if (a === 'setclose') document.getElementById('cer-set').hidden = true;
-  else if (a === 'skip' && CER.allowSkip) cerFinal();
+  else if (a === 'skip' && CER.allowSkip && !document.getElementById('cer').classList.contains('skip-wait')) { cerClear(); cerMarkDone(); cerClose(); }
   else if (a === 'start') { cerSound(false, true); cerPlay(0); }
   else if (a === 'start-sound') { cerSound(true, true); cerPlay(0); }
   else if (a === 'replay') { CER.manual = true; if (CER.sound) cerSound(true, true); cerPlay(0); }
@@ -10020,11 +10020,12 @@ function cerSound(on, quiet) {
 
 function openCeremony() {
   cerParallax();
-  CER.allowSkip = !!CER.manual; // first two automatic visits: no skip; from the menu: skip allowed
+  CER.allowSkip = true; // Skip Intro always available, shown 3 seconds after the ceremony opens
   { const old = document.getElementById('cer'); if (old && old.dataset.skip !== String(CER.allowSkip)) old.remove(); }
   CER.st = cerSettings(); if (CER.sound === undefined) CER.sound = false; const el = cerShell(); CER.open = true; el.hidden = false; document.documentElement.classList.add('cer-lock');
   cerClear(); cerSyncCtl(); cerCap('');
   el.classList.remove('playing');
+  el.classList.add('skip-wait'); clearTimeout(CER.skipT); CER.skipT = setTimeout(() => el.classList.remove('skip-wait'), 3000);
   document.getElementById('cer-prog').style.width = '0';
   document.getElementById('cer-stage').innerHTML = `<section class="cer-sc cer-start">
     <img class="cer-logo-sm" src="data/brand/lcl-logo.jpg" alt="Legendary Cricket League logo">
