@@ -7,6 +7,6 @@ window.LCL_AUTH = {
   google: false,       // show "Continue with Google" (turn on Google in Supabase → Authentication → Providers)
   idleMinutes: 30,    // auto sign-out after this many minutes with no activity
   defaultCountry: '+971',
-  siteUrl: 'https://lcl-league.netlify.app'
+  siteUrl: 'https://lcl-create.github.io/lcl-league'
 };
 // While url/anonKey are empty the page runs in a clearly-labelled DEMO mode (nothing is saved).

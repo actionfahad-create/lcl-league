@@ -105,7 +105,7 @@ function modal(html, opt = {}) {
 // today's LCL birthdays & anniversaries (from the website's wishes list, India date)
 let CEL_CACHE = null;
 async function celebrationsToday() {
-  if (!CEL_CACHE) { try { CEL_CACHE = await (await fetch('/data/celebrations.json', { cache: 'no-cache' })).json(); } catch (_) { CEL_CACHE = []; } }
+  if (!CEL_CACHE) { try { CEL_CACHE = await (await fetch('data/celebrations.json', { cache: 'no-cache' })).json(); } catch (_) { CEL_CACHE = []; } }
   const md = new Date(Date.now() + 5.5 * 36e5).toISOString().slice(5, 10);
   return (CEL_CACHE || []).filter(c => c.md === md);
 }
@@ -847,7 +847,7 @@ VIEWS.home = async () => {
   <section class="pcard wide2" style="margin-top:20px"><h3>My teams</h3><p class="sub">Follow a team to keep up with it. Follows are saved on this device.</p>
     ${teamList.length ? `<div class="tlist">${teamList.map(t => { const on = fol.includes(t); return `<div class="tbadge ${on ? 'on' : ''}"><span class="crest">${esc(initials(t))}</span><div style="min-width:0"><b>${esc(t)}</b><small>${on ? 'Following' : 'Not followed'}</small></div>
       <button class="btn" data-act="follow" data-v="${esc(t)}">${on ? 'Unfollow' : 'Follow'}</button></div>`; }).join('')}</div>` : `<div class="empty" style="padding:18px"><b>No teams yet</b>Teams appear here once the squads are published.</div>`}
-    <p class="faint small" style="margin:12px 0 0"><a href="https://lcl-league.netlify.app">View team stats on the LCL website →</a></p>
+    <p class="faint small" style="margin:12px 0 0"><a href="https://lcl-create.github.io/lcl-league/">View team stats on the LCL website →</a></p>
   </section>
 
   <div class="dash-grid two" style="margin-top:20px">
@@ -863,7 +863,7 @@ VIEWS.home = async () => {
   </div>
 
   <section class="pcard wide2" style="margin-top:20px"><h3>Latest news</h3><p class="sub">Match reports and league news are published on the LCL site.</p>
-    <a class="btn" href="https://lcl-league.netlify.app#news">Read the latest LCL news →</a></section>
+    <a class="btn" href="https://lcl-create.github.io/lcl-league/#news">Read the latest LCL news →</a></section>
 
   <section class="pcard wide2" style="margin-top:20px"><h3>Settings</h3><p class="sub">Saved on this device.</p>
     <div class="dash-grid two">
