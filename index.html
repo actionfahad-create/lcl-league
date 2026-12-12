@@ -5456,8 +5456,8 @@ document.addEventListener('change', e => {
 document.addEventListener('input', e => { if (e.target.id === 'brq') { clearTimeout(pwQT); const v = e.target.value; pwQT = setTimeout(() => { S.ui.br.q = v; render(); }, 200); } });
 
 // ---------- news: stories written automatically from verified data, plus the daily bulletin ----------
-const ACCT = (window.claude && window.claude.use) ? 'https://lcl-create.github.io/lcl-league/account.html' : 'account.html';
-const SITE_URL = 'https://lcl-create.github.io/lcl-league';
+const ACCT = (window.claude && window.claude.use) ? 'https://lcl-league.github.io/lcl-league/account.html' : 'account.html';
+const SITE_URL = 'https://lcl-league.github.io/lcl-league';
 const siteUrl = () => (S.data.config && S.data.config.siteUrl) || (S.standalone ? location.origin + location.pathname : SITE_URL);
 const nm = t => t ? t.name : '?';
 function sc(m, t) { return m.innings.filter(i => i._team === t).map(i => `${i.total}/${i.wkts}${m.format !== 'Test' ? ` (${m.format === '100 Ball' ? i.balls + ' balls' : i.overs + ' ov'})` : ''}`).join(' & ') || '–'; }
