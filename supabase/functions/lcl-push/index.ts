@@ -1,13 +1,14 @@
 // LCL Web Push sender (Supabase Edge Function "lcl-push").
 // Delivers notifications waiting in the queue to every registered device of each fan.
 // Safe to call by anyone: it only delivers what the database already queued (written only by server-side
-// functions and admins). Secrets: VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT (set in Supabase → Edge Functions → Secrets).
+// functions and admins). VAPID keys: made here on the first run and kept in table lcl_push_keys (service role only),
+// so the private key never leaves Supabase. (Optional override: secrets VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY.)
 // Deploy with "Verify JWT" OFF (the database scheduler calls it without a user sign-in).
 import webpush from "npm:web-push@3.6.7";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
-const PUB = Deno.env.get("VAPID_PUBLIC_KEY") ?? "";
-const PRIV = Deno.env.get("VAPID_PRIVATE_KEY") ?? "";
+let PUB = Deno.env.get("VAPID_PUBLIC_KEY") ?? "";
+let PRIV = Deno.env.get("VAPID_PRIVATE_KEY") ?? "";
 const SUBJ = Deno.env.get("VAPID_SUBJECT") ?? "https://lcl-league.github.io/lcl-league";
 const SITE = "https://lcl-league.github.io/lcl-league/";
 const ORIGINS = ["https://lcl-league.github.io", "https://claude.ai"];
@@ -62,11 +63,24 @@ async function deliver() {
   return { sent, failed };
 }
 
+// key pair kept inside Supabase (created once)
+async function keys() {
+  if (PUB && PRIV) return;
+  const { data, error } = await sb.from("lcl_push_keys").select("public_key, private_key").eq("id", 1).maybeSingle();
+  if (error) throw new Error("keys: " + error.message);
+  if (data) { PUB = data.public_key; PRIV = data.private_key; return; }
+  const k = webpush.generateVAPIDKeys();
+  const { error: e2 } = await sb.from("lcl_push_keys").insert({ id: 1, public_key: k.publicKey, private_key: k.privateKey });
+  if (e2 && !/duplicate/i.test(e2.message)) throw new Error("keys: " + e2.message);
+  if (e2) return keys();
+  PUB = k.publicKey; PRIV = k.privateKey;
+}
+
 Deno.serve(async (req) => {
   const h = { ...cors(req), "Content-Type": "application/json" };
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors(req) });
-  if (!PUB || !PRIV) return new Response(JSON.stringify({ error: "VAPID keys are not set" }), { status: 500, headers: h });
   try {
+    await keys();
     webpush.setVapidDetails(SUBJ.startsWith("http") || SUBJ.startsWith("mailto:") ? SUBJ : "mailto:" + SUBJ, PUB, PRIV);
     const out = await deliver();
     return new Response(JSON.stringify(out), { headers: h });

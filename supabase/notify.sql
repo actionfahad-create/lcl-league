@@ -54,6 +54,14 @@ create table if not exists public.scheduled_notifications (
 create table if not exists public.notification_templates (
   id text primary key, category text not null, title text not null, body text not null, url text, sort int not null default 0);
 
+-- Web Push key pair: created inside Supabase by the lcl-push function on its first run; the private key never leaves the server
+create table if not exists public.lcl_push_keys (id int primary key default 1 check (id = 1), public_key text not null, private_key text not null, created_at timestamptz not null default now());
+alter table public.lcl_push_keys enable row level security;   -- no policies: only the service role can read it
+create or replace function public.push_public_key() returns text language sql stable security definer set search_path = public as $$
+  select public_key from public.lcl_push_keys where id = 1;
+$$;
+grant execute on function public.push_public_key() to anon, authenticated;
+
 create table if not exists public.lcl_rank_snap (
   user_id uuid primary key references public.profiles(id) on delete cascade, rank int not null, pts numeric not null, at timestamptz not null default now());
 
